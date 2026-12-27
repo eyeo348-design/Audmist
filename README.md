@@ -13,3 +13,9 @@
 - compileSdk 37 (Android 17)
 - targetSdk 36 (Android 16)
 - minSdk 26 (Android 8)
+
+### قرار minSdk 26
+
+- يغطي حوالي 99% من الأجهزة النشطة (apilevels.com، بيانات أكتوبر 2026).
+- جهاز الاختبار الأساسي: Redmi A2+ (3GB RAM).
+- ملاحظة: تصدير Opus عبر MediaCodec يحتاج API 29، فيظهر الخيار من Android 10 وأحدث.
