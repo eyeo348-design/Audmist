@@ -23,3 +23,9 @@ android {
 kotlin {
     jvmToolchain(17)
 }
+
+dependencies {
+    implementation(project(":core"))
+    implementation(project(":audio"))
+    implementation(project(":ui"))
+}

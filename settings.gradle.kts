@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "Audmist"
-include(":app")
+include(":app", ":core", ":audio", ":ui")
