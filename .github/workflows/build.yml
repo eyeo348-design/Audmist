@@ -33,6 +33,8 @@ jobs:
           else
             echo "::warning::No fixed debug key, using a temporary one"
           fi
+      - name: Unit tests
+        run: gradle test --stacktrace
       - env:
           DEBUG_KEYSTORE_PASSWORD: ${{ secrets.DEBUG_KEYSTORE_PASSWORD }}
         run: gradle :app:assembleDebug :app:assembleRelease --stacktrace
