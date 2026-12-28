@@ -1,6 +1,7 @@
 package com.audmist.ui
 
 import android.app.Activity
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.view.View
 import android.widget.Button
@@ -29,6 +30,10 @@ class LogsActivity : Activity() {
             addView(button("تحديث") { refresh() })
             addView(button("مسح") { AppLog.buffer.clear(); refresh() })
             addView(button("رجوع") { finish() })
+            // Debug builds only: lets us try the crash screen
+            if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                addView(button("Crash") { throw IllegalStateException("Test crash") })
+            }
         }
 
         setContentView(LinearLayout(this).apply {
