@@ -6,8 +6,8 @@ import android.view.View
 import android.widget.TextView
 import com.audmist.core.AppInfo
 
-fun homeView(context: Context): View = TextView(context).apply {
-    text = "${AppInfo.NAME}\nKotlin ${KotlinVersion.CURRENT}"
+fun homeView(context: Context, buildInfo: String): View = TextView(context).apply {
+    text = "${AppInfo.NAME}\n$buildInfo"
     textSize = 24f
     gravity = Gravity.CENTER
 }
