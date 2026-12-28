@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Process
 import com.audmist.core.AppLog
+import com.audmist.core.CrashStore
 import com.audmist.core.crashReport
 import java.io.File
 import kotlin.system.exitProcess
@@ -21,6 +22,8 @@ fun installCrashHandler(application: Application, appVersion: String) {
             val header = "$appVersion\nAndroid ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), " +
                 "${Build.MANUFACTURER} ${Build.MODEL}"
             val report = crashReport(header, thread.name, error, AppLog.buffer.snapshot())
+            // Save first: the report survives even if the screen never shows
+            CrashStore(File(application.filesDir, "crashes")).save(report)
             application.startActivity(
                 Intent(application, CrashActivity::class.java)
                     .putExtra(CrashActivity.EXTRA_REPORT, report)
