@@ -39,6 +39,27 @@ for module, allowed in ALLOWED.items():
             if match and any(match[1] == p or match[1].startswith(p + ".") for p in forbidden):
                 errors.append(f"{source.relative_to(ROOT)}:{number}: forbidden import {match[1]}")
 
+# Raw bytes stay inside the codec package; everything else passes samples
+RAW = re.compile(r"\b(ByteArray|ByteBuffer)\b")
+CODEC = ROOT / "audio/src/main/kotlin/com/audmist/audio/codec"
+PUBLIC_TOP_LEVEL = re.compile(
+    r"^(public\s+)?((data|sealed|abstract|open|inline|suspend|const|enum|value|fun)\s+)*"
+    r"(class|interface|object|fun|val|var|typealias)\b"
+)
+
+for module in ALLOWED:
+    for source in (ROOT / module / "src/main").rglob("*"):
+        if source.suffix not in {".kt", ".java"}:
+            continue
+        in_codec = CODEC in source.parents
+        for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
+            where = f"{source.relative_to(ROOT)}:{number}"
+            code = line.split("//")[0]
+            if in_codec and PUBLIC_TOP_LEVEL.match(code):
+                errors.append(f"{where}: codec declarations must be internal or private")
+            if not in_codec and RAW.search(code):
+                errors.append(f"{where}: raw bytes are only allowed in audio/codec")
+
 if errors:
     print("Architecture check failed:")
     print("\n".join(errors))
