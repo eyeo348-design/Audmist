@@ -1,6 +1,7 @@
 package com.audmist.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Process
@@ -15,6 +16,8 @@ fun isCrashProcess(): Boolean =
     runCatching { File("/proc/self/cmdline").readText().trim('\u0000').endsWith(":crash") }
         .getOrDefault(false)
 
+fun crashStore(context: Context) = CrashStore(File(context.filesDir, "crashes"))
+
 fun installCrashHandler(application: Application, appVersion: String) {
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
@@ -23,7 +26,7 @@ fun installCrashHandler(application: Application, appVersion: String) {
                 "${Build.MANUFACTURER} ${Build.MODEL}"
             val report = crashReport(header, thread.name, error, AppLog.buffer.snapshot())
             // Save first: the report survives even if the screen never shows
-            CrashStore(File(application.filesDir, "crashes")).save(report)
+            crashStore(application).save(report)
             application.startActivity(
                 Intent(application, CrashActivity::class.java)
                     .putExtra(CrashActivity.EXTRA_REPORT, report)
