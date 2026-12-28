@@ -14,6 +14,19 @@ android {
         versionName = "0.0.1"
     }
 
+    // Fixed debug key from CI secrets, so new APKs install over old ones
+    val debugKeystore = System.getenv("DEBUG_KEYSTORE_PATH")
+    if (debugKeystore != null) {
+        signingConfigs {
+            getByName("debug") {
+                storeFile = file(debugKeystore)
+                storePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+                keyAlias = "audmist"
+                keyPassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
