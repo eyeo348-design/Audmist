@@ -38,8 +38,17 @@ class CrashActivity : Activity() {
                 ScrollView(context).apply { addView(report) },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
             )
-            addView(close)
+            addView(LinearLayout(context).apply {
+                addView(action("نسخ") { copyText(report.text.toString()) })
+                addView(action("مشاركة") { shareText(report.text.toString()) })
+                addView(close)
+            })
         })
+    }
+
+    private fun action(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        setOnClickListener { onClick() }
     }
 
     companion object {

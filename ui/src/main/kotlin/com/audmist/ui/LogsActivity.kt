@@ -29,6 +29,8 @@ class LogsActivity : Activity() {
         val buttons = LinearLayout(this).apply {
             addView(button("تحديث") { refresh() })
             addView(button("مسح") { AppLog.buffer.clear(); refresh() })
+            addView(button("نسخ") { copyText(this@LogsActivity.text.text.toString()) })
+            addView(button("مشاركة") { shareText(this@LogsActivity.text.text.toString()) })
             addView(button("رجوع") { finish() })
             // Debug builds only: lets us try the crash screen
             if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
