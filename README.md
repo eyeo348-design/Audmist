@@ -35,3 +35,5 @@
 
 - `debug`: للتجربة، باسم حزمة `com.audmist.app.debug`
 - `release`: مصغّر بـ R8، وغير موقّع حتى الآن
+
+المعمارية وقواعد الوحدات: [ARCHITECTURE.md](ARCHITECTURE.md)
