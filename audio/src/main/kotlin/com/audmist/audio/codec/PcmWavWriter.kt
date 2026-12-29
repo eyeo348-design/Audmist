@@ -7,6 +7,7 @@ import java.nio.channels.FileChannel
 
 private const val HEADER_SIZE = 44
 private const val MAX_DATA = 0xFFFF_FFFFL - HEADER_SIZE
+private const val BUFFER_SIZE = 256 * 1024
 
 /**
  * Streams decoded PCM (16-bit or Float32, little-endian) into a WAV file.
@@ -20,18 +21,34 @@ internal class PcmWavWriter(
 ) {
     private var dataSize = 0L
 
+    // Decoders hand out tiny blocks: collect them and write to disk in large ones
+    private val pending = ByteBuffer.allocateDirect(BUFFER_SIZE)
+
     init {
         writeHeader()
     }
 
     fun write(pcm: ByteBuffer) {
         if (dataSize + pcm.remaining() > MAX_DATA) throw IOException("Audio is too long for WAV")
-        while (pcm.hasRemaining()) dataSize += channel.write(pcm)
+        dataSize += pcm.remaining()
+        if (pcm.remaining() > pending.remaining()) flush()
+        if (pcm.remaining() > pending.capacity()) {
+            while (pcm.hasRemaining()) channel.write(pcm)
+        } else {
+            pending.put(pcm)
+        }
     }
 
     fun finish() {
+        flush()
         channel.position(0)
         writeHeader()
+    }
+
+    private fun flush() {
+        pending.flip()
+        while (pending.hasRemaining()) channel.write(pending)
+        pending.clear()
     }
 
     private fun writeHeader() {

@@ -14,7 +14,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
-private const val TIMEOUT_US = 10_000L
+private const val WAIT_US = 2_000L
 private const val STALL_MS = 10_000L
 
 private class DecodeException(val error: AppError) : Exception()
@@ -86,6 +86,8 @@ internal object MediaCodecDecoder {
             unsupported(e)
         }
         try {
+            // Not playing in real time: let the codec run as fast as it can
+            format.setInteger(MediaFormat.KEY_PRIORITY, 1)
             codec.configure(format, null, null, 0)
             codec.start()
             FileOutputStream(output).channel.use { channel ->
@@ -95,52 +97,69 @@ internal object MediaCodecDecoder {
                 var inputDone = false
                 var lastActivity = System.currentTimeMillis()
 
-                while (true) {
+                var outputDone = false
+                var waitUs = 0L
+
+                // Keep the codec busy: fill every free input and drain every ready
+                // output, and sleep only when there was nothing at all to do
+                while (!outputDone) {
                     if (isCancelled()) throw CancellationException("Decoding cancelled")
+                    var worked = false
 
-                    if (!inputDone) {
-                        val index = codec.dequeueInputBuffer(TIMEOUT_US)
+                    while (!inputDone) {
+                        val index = codec.dequeueInputBuffer(0)
+                        if (index < 0) break
+                        val buffer = codec.getInputBuffer(index) ?: error("No input buffer")
+                        val size = extractor.readSampleData(buffer, 0)
+                        if (size < 0) {
+                            codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                        worked = true
+                    }
+
+                    var index = codec.dequeueOutputBuffer(info, waitUs)
+                    while (index != MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        worked = true
                         if (index >= 0) {
-                            val buffer = codec.getInputBuffer(index) ?: error("No input buffer")
-                            val size = extractor.readSampleData(buffer, 0)
-                            if (size < 0) {
-                                codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                                inputDone = true
-                            } else {
-                                codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
-                                extractor.advance()
+                            if (info.size > 0) {
+                                val target = writer ?: run {
+                                    val found = layoutOf(codec.outputFormat)
+                                    layout = found
+                                    PcmWavWriter(channel, found.first, found.second, found.third)
+                                        .also { writer = it }
+                                }
+                                val buffer = codec.getOutputBuffer(index) ?: error("No output buffer")
+                                buffer.position(info.offset)
+                                buffer.limit(info.offset + info.size)
+                                target.write(buffer)
+                                if (duration > 0) {
+                                    onProgress((info.presentationTimeUs.toFloat() / duration).coerceIn(0f, 1f))
+                                }
                             }
-                            lastActivity = System.currentTimeMillis()
+                            codec.releaseOutputBuffer(index, false)
+                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                                outputDone = true
+                                break
+                            }
+                        } else if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                            // The layout may not change once audio has been written
+                            if (layout != null && layout != layoutOf(codec.outputFormat)) unsupported()
                         }
+                        index = codec.dequeueOutputBuffer(info, 0)
                     }
 
-                    val index = codec.dequeueOutputBuffer(info, TIMEOUT_US)
-                    if (index >= 0) {
+                    if (worked) {
+                        waitUs = 0L
                         lastActivity = System.currentTimeMillis()
-                        if (info.size > 0) {
-                            val target = writer ?: run {
-                                val found = layoutOf(codec.outputFormat)
-                                layout = found
-                                PcmWavWriter(channel, found.first, found.second, found.third)
-                                    .also { writer = it }
-                            }
-                            val buffer = codec.getOutputBuffer(index) ?: error("No output buffer")
-                            buffer.position(info.offset)
-                            buffer.limit(info.offset + info.size)
-                            target.write(buffer)
-                            if (duration > 0) {
-                                onProgress((info.presentationTimeUs.toFloat() / duration).coerceIn(0f, 1f))
-                            }
+                    } else {
+                        waitUs = WAIT_US
+                        if (System.currentTimeMillis() - lastActivity > STALL_MS) {
+                            throw DecodeException(AppError.CorruptedData())
                         }
-                        codec.releaseOutputBuffer(index, false)
-                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
-                    } else if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                        // The layout may not change once audio has been written
-                        if (layout != null && layout != layoutOf(codec.outputFormat)) unsupported()
-                    }
-
-                    if (System.currentTimeMillis() - lastActivity > STALL_MS) {
-                        throw DecodeException(AppError.CorruptedData())
                     }
                 }
                 (writer ?: throw DecodeException(AppError.CorruptedData())).finish()

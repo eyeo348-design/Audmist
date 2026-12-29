@@ -36,4 +36,24 @@ class PcmWavWriterTest {
             assertEquals(-0.5f, buffer.channel(1)[0], 0f)
         }
     }
+
+    @Test
+    fun largeAndSmallBlocksStayInOrder() {
+        val file = File.createTempFile("blocks", ".wav").apply { deleteOnExit() }
+        val sizes = listOf(100, 200_000, 5, 90_000, 70_000)
+        var next = 0
+        FileOutputStream(file).channel.use { channel ->
+            val writer = PcmWavWriter(channel, 8000, 1, isFloat = false)
+            for (size in sizes) writer.write(pcm(*ShortArray(size) { (next++ % 30_000).toShort() }))
+            writer.finish()
+        }
+        (openWav(file) as Outcome.Success).value.use { source ->
+            assertEquals(sizes.sum().toLong(), source.totalFrames)
+            val buffer = AudioBuffer(source.format, sizes.sum())
+            source.read(0, buffer)
+            for (i in 0 until buffer.frames) {
+                assertEquals((i % 30_000) / 32768f, buffer.channel(0)[i], 0f)
+            }
+        }
+    }
 }
