@@ -136,7 +136,9 @@ data class Project(
     fun addClip(trackId: Long, sourceId: Long, position: Long): Project {
         val source = requireNotNull(source(sourceId)) { "No such source" }
         val clip = Clip(nextId, sourceId, FrameRange(0, source.lengthAt(sampleRate)), position)
-        return updateTrack(trackId) { it.withClip(clip) }.copy(nextId = nextId + 1)
+        val track = requireNotNull(track(trackId)) { "No such track" }
+        // One copy: the new id and nextId must change together to stay valid
+        return copy(tracks = tracks.map { if (it.id == trackId) track.withClip(clip) else it }, nextId = nextId + 1)
     }
 
     fun updateTrack(id: Long, change: (Track) -> Track): Project {
