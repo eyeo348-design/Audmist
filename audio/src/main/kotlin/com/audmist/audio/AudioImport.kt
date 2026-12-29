@@ -1,5 +1,6 @@
 package com.audmist.audio
 
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import com.audmist.core.AppError
 import com.audmist.core.AudioSource
@@ -37,13 +38,16 @@ fun openAudio(
     cache: File,
     isCancelled: () -> Boolean = { false },
     onProgress: (Float) -> Unit = {},
-): Outcome<ImportedAudio> =
+): Outcome<ImportedAudio> {
+    // Fails loudly in testing rather than freezing the screen for a user
+    check(Looper.myLooper() != Looper.getMainLooper()) { "openAudio on the UI thread" }
     // A duplicate, so that the source outlives [input]
-    outcomeOf { ParcelFileDescriptor.AutoCloseInputStream(input.dup()).channel }.flatMap { channel ->
+    return outcomeOf { ParcelFileDescriptor.AutoCloseInputStream(input.dup()).channel }.flatMap { channel ->
         readDirectlyOrDecode(channel) {
             decodeToWav(input.fileDescriptor, cache, isCancelled, onProgress)
         }
     }
+}
 
 /** Takes ownership of [channel]. */
 internal fun readDirectlyOrDecode(

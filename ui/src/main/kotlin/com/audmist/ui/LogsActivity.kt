@@ -14,8 +14,10 @@ import com.audmist.core.AppLog
 import com.audmist.core.fold
 import com.audmist.core.format
 import com.audmist.core.outcomeOf
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import kotlin.concurrent.thread
 
 class LogsActivity : Activity() {
     private lateinit var text: TextView
@@ -69,21 +71,35 @@ class LogsActivity : Activity() {
 
     /** Reports saved on disk, including ones from before a restart. */
     private fun chooseSavedCrash() {
-        val files = crashStore(this).all()
+        thread(name = "crash-list") {
+            val dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM)
+            val files = crashStore(this).all()
+            val names = files.map { dates.format(Date(it.lastModified())) }.toTypedArray()
+            runOnUiThread { showSavedCrashes(files, names) }
+        }
+    }
+
+    private fun showSavedCrashes(files: List<File>, names: Array<String>) {
+        if (isFinishing || isDestroyed) return
         if (files.isEmpty()) {
             Toast.makeText(this, "لا توجد أعطال محفوظة", Toast.LENGTH_SHORT).show()
             return
         }
-        val dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM)
-        val names = files.map { dates.format(Date(it.lastModified())) }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("الأعطال المحفوظة")
-            .setItems(names) { _, index ->
-                text.text = outcomeOf { files[index].readText() }
-                    .fold(onSuccess = { it }, onFailure = { "تعذر قراءة التقرير" })
+            .setItems(names) { _, index -> open(files[index]) }
+            .show()
+    }
+
+    private fun open(report: File) {
+        thread(name = "crash-read") {
+            val content = outcomeOf { report.readText() }
+                .fold(onSuccess = { it }, onFailure = { "تعذر قراءة التقرير" })
+            runOnUiThread {
+                text.text = content
                 scroll.post { scroll.fullScroll(View.FOCUS_UP) }
             }
-            .show()
+        }
     }
 
     private fun button(label: String, onClick: () -> Unit) = Button(this).apply {

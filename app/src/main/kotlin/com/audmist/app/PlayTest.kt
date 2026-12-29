@@ -55,8 +55,8 @@ class PlayTest(private val activity: Activity) {
     private var ticking = false
     private var checkingSync = false
 
-    private val preferences = activity.getSharedPreferences("playback", Context.MODE_PRIVATE)
-    private var delayMillis = preferences.getInt(DELAY_KEY, 0)
+    private val preferences by lazy { activity.getSharedPreferences("playback", Context.MODE_PRIVATE) }
+    private var delayMillis = 0
 
     /** Lights up as each beep of the sync check should be heard. */
     private val flash = TextView(activity).apply {
@@ -67,6 +67,17 @@ class PlayTest(private val activity: Activity) {
     }
 
     private val delayLabel = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
+
+    init {
+        // The first read of the settings goes to disk
+        thread(name = "settings") {
+            val saved = preferences.getInt(DELAY_KEY, 0)
+            activity.runOnUiThread {
+                delayMillis = saved
+                showDelay()
+            }
+        }
+    }
 
     val syncButton = Button(activity).apply {
         text = "اختبار المزامنة"
