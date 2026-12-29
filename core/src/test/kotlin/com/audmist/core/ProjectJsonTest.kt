@@ -7,6 +7,8 @@ import org.junit.Test
 class ProjectJsonTest {
     private fun error(text: String): AppError = (ProjectJson.read(text) as Outcome.Failure).error
 
+    private fun load(text: String): LoadedProject = (ProjectJson.read(text) as Outcome.Success).value
+
     private val minimal = """{"format":"audmist-project","version":1,"name":"p","sampleRate":48000,"nextId":1}"""
 
     @Test
@@ -23,16 +25,16 @@ class ProjectJsonTest {
                 )
             }
 
-        assertEquals(Outcome.Success(project), ProjectJson.read(ProjectJson.write(project)))
+        assertEquals(Outcome.Success(LoadedProject(project)), ProjectJson.read(ProjectJson.write(project)))
     }
 
     @Test
     fun optionalFieldsHaveDefaultsAndUnknownOnesAreIgnored() {
-        assertEquals(Outcome.Success(Project("p")), ProjectJson.read(minimal))
+        assertEquals(Outcome.Success(LoadedProject(Project("p"))), ProjectJson.read(minimal))
         val extended = minimal.dropLast(1) +
             ""","future":{"a":[1]},"nextId":3,"tracks":[{"id":2,"name":"t"}]}"""
 
-        val project = (ProjectJson.read(extended) as Outcome.Success).value
+        val project = load(extended).project
 
         assertEquals(Track(2, "t"), project.tracks.single())
     }
@@ -40,8 +42,35 @@ class ProjectJsonTest {
     @Test
     fun otherFilesAndNewerVersionsAreToldApart() {
         assertTrue(error("""{"name":"something else"}""") is AppError.UnsupportedFormat)
-        assertTrue(error(minimal.replace("\"version\":1", "\"version\":2")) is AppError.NewerVersion)
+        assertTrue(error(minimal.dropLast(1) + ""","minVersion":2}""") is AppError.NewerVersion)
         assertTrue(error(minimal.replace("\"version\":1", "\"version\":0")) is AppError.CorruptedData)
+    }
+
+    @Test
+    fun newerProjectWithNothingNewJustOpens() {
+        val newer = minimal.replace("\"version\":1", "\"version\":2")
+
+        assertTrue(load(newer).missingFeatures.isEmpty())
+    }
+
+    @Test
+    fun unknownFeaturesAreNamedAndSurviveEditingAndSaving() {
+        val newer = """{"format":"audmist-project","version":3,"name":"p","sampleRate":48000,"nextId":4,
+            "requires":[{"id":"reverb","name":"صدى"}],
+            "sources":[{"id":1,"file":"media/1.wav","name":"a","sampleRate":48000,"channels":1,"frames":100}],
+            "tracks":[{"id":2,"name":"t","clips":[{"id":3,"source":1,"start":0,"end":100,"position":0,
+              "effects":[{"type":"reverb","room":0.5}]}]}]}"""
+
+        val loaded = load(newer)
+        val saved = ProjectJson.write(loaded.project.split(2, 50))
+        val again = load(saved)
+
+        assertEquals(listOf("صدى"), loaded.missingFeatures)
+        assertEquals(listOf("صدى"), again.missingFeatures)
+        // Both halves of the clip keep the effect this version cannot play
+        val effects = again.project.track(2)!!.clips.map { it.extras.getValue("effects") }
+        assertEquals(List(2) { """[{"type":"reverb","room":0.5}]""" }, effects)
+        assertEquals("3", again.project.extras["version"])
     }
 
     @Test

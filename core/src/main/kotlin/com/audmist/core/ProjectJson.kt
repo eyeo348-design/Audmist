@@ -20,6 +20,21 @@ import kotlinx.serialization.json.boolean
 private const val FORMAT = "audmist-project"
 private const val VERSION = 1
 
+/** Features beyond version 1 that this app can play, by their id in "requires". */
+private val SUPPORTED = emptySet<String>()
+
+private val PROJECT_KEYS = setOf("format", "version", "name", "sampleRate", "nextId", "sources", "tracks", "markers")
+private val SOURCE_KEYS = setOf("id", "file", "name", "sampleRate", "channels", "frames")
+private val TRACK_KEYS = setOf("id", "name", "gainDb", "pan", "muted", "solo", "color", "clips")
+private val CLIP_KEYS = setOf("id", "source", "start", "end", "position", "gainDb", "fadeIn", "fadeOut")
+private val MARKER_KEYS = setOf("id", "start", "end", "name")
+
+/**
+ * [missingFeatures] names what the project uses and this version cannot play.
+ * It still opens and saves without losing them.
+ */
+data class LoadedProject(val project: Project, val missingFeatures: List<String> = emptyList())
+
 /**
  * project.json, described in PROJECT_FORMAT.md. The names in the file are
  * written out here on purpose: renaming something in the code must not change
@@ -41,6 +56,7 @@ object ProjectJson {
             put("sampleRate", source.sampleRate)
             put("channels", source.channels)
             put("frames", source.frames)
+            extras(source.extras)
         })
         put("tracks", array(project.tracks) { track ->
             put("id", track.id)
@@ -59,39 +75,60 @@ object ProjectJson {
                 put("gainDb", clip.gainDb)
                 put("fadeIn", clip.fadeIn)
                 put("fadeOut", clip.fadeOut)
+                extras(clip.extras)
             })
+            extras(track.extras)
         })
         put("markers", array(project.markers) { marker ->
             put("id", marker.id)
             put("start", marker.range.start)
             put("end", marker.range.end)
             put("name", marker.name)
+            extras(marker.extras)
         })
+        // Last: it may hold the higher version the file came with
+        extras(project.extras)
     })
 
     /**
-     * Unknown fields are ignored and missing optional ones get their defaults.
-     * Never throws: a file that is not a project gives [AppError.UnsupportedFormat],
-     * a newer one [AppError.NewerVersion], a broken one [AppError.CorruptedData].
+     * A newer project opens too: what is unknown is kept, and missing optional
+     * fields get their defaults. Never throws: a file that is not a project gives
+     * [AppError.UnsupportedFormat], a broken one [AppError.CorruptedData], and
+     * [AppError.NewerVersion] only when a newer version says, with "minVersion",
+     * that this one would misread it.
      */
-    fun read(text: String): Outcome<Project> = try {
+    fun read(text: String): Outcome<LoadedProject> = try {
         val root = json.parseToJsonElement(text).jsonObject
-        val version = root["version"]?.jsonPrimitive?.int
+        val version = root["version"]?.jsonPrimitive?.int ?: 0
+        val minVersion = root["minVersion"]?.jsonPrimitive?.int ?: 1
         when {
             (root["format"] as? JsonPrimitive)?.content != FORMAT -> Outcome.Failure(AppError.UnsupportedFormat())
-            version != null && version > VERSION -> Outcome.Failure(AppError.NewerVersion())
-            version != VERSION -> Outcome.Failure(AppError.CorruptedData())
-            else -> Outcome.Success(project(root))
+            version < 1 -> Outcome.Failure(AppError.CorruptedData())
+            minVersion > VERSION -> Outcome.Failure(AppError.NewerVersion())
+            else -> {
+                var project = project(root)
+                // Saved back with its own version, not lowered to ours
+                if (version > VERSION) {
+                    project = project.copy(extras = project.extras + ("version" to version.toString()))
+                }
+                Outcome.Success(LoadedProject(project, missingFeatures(root)))
+            }
         }
     } catch (e: Exception) {
         // Bad syntax, a wrong type, a missing field or a rule of the model
         Outcome.Failure(AppError.CorruptedData(e))
     }
 
+    /** The newer app writes each feature with a name, so that an older one can say it. */
+    private fun missingFeatures(root: JsonObject): List<String> = root.objects("requires")
+        .filter { it.text("id") !in SUPPORTED }
+        .map { it.optional("name")?.content ?: it.text("id") }
+
     private fun project(root: JsonObject) = Project(
         name = root.text("name"),
         sampleRate = root.required("sampleRate").int,
         nextId = root.required("nextId").long,
+        extras = root.unknown(PROJECT_KEYS),
         sources = root.objects("sources").map { source ->
             Source(
                 id = source.required("id").long,
@@ -100,6 +137,7 @@ object ProjectJson {
                 sampleRate = source.required("sampleRate").int,
                 channels = source.required("channels").int,
                 frames = source.required("frames").long,
+                extras = source.unknown(SOURCE_KEYS),
             )
         },
         tracks = root.objects("tracks").map { track ->
@@ -112,6 +150,7 @@ object ProjectJson {
                 isMuted = track.optional("muted")?.boolean ?: false,
                 isSolo = track.optional("solo")?.boolean ?: false,
                 color = track.optional("color")?.int ?: 0,
+                extras = track.unknown(TRACK_KEYS),
             )
         },
         markers = root.objects("markers").map { marker ->
@@ -119,6 +158,7 @@ object ProjectJson {
                 id = marker.required("id").long,
                 range = FrameRange(marker.required("start").long, marker.required("end").long),
                 name = marker.optional("name")?.content ?: "",
+                extras = marker.unknown(MARKER_KEYS),
             )
         }.sortedBy { it.range.start },
     )
@@ -131,10 +171,18 @@ object ProjectJson {
         gainDb = clip.optional("gainDb")?.float ?: 0f,
         fadeIn = clip.optional("fadeIn")?.long ?: 0,
         fadeOut = clip.optional("fadeOut")?.long ?: 0,
+        extras = clip.unknown(CLIP_KEYS),
     )
 
     private fun <T> array(items: List<T>, fill: JsonObjectBuilder.(T) -> Unit): JsonArray =
         buildJsonArray { items.forEach { item -> add(buildJsonObject { fill(item) }) } }
+
+    private fun JsonObject.unknown(known: Set<String>): Map<String, String> =
+        filterKeys { it !in known }.mapValues { it.value.toString() }
+
+    private fun JsonObjectBuilder.extras(extras: Map<String, String>) {
+        extras.forEach { (key, value) -> put(key, json.parseToJsonElement(value)) }
+    }
 
     private fun JsonObject.optional(key: String): JsonPrimitive? = get(key)?.jsonPrimitive
 

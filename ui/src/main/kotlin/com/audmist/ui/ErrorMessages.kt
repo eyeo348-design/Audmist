@@ -14,3 +14,8 @@ fun AppError.userMessage(): String = when (this) {
     is AppError.Io -> "حصلت مشكلة في قراءة الملف أو كتابته. حاول تاني."
     is AppError.Unexpected -> "حصل خطأ غير متوقع. التفاصيل في شاشة LOG."
 }
+
+/** Shown when a project from a newer version opens with things this one lacks. */
+fun missingFeaturesMessage(names: List<String>): String =
+    "المشروع فيه حاجات مش موجودة في النسخة اللي معاك: ${names.joinToString("، ")}. " +
+        "هيتفتح من غيرها، وهتفضل محفوظة فيه."

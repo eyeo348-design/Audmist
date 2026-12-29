@@ -14,6 +14,12 @@ package com.audmist.core
 
 private val MEDIA_FILE = Regex("media/[^/\\\\]+")
 
+/*
+ * [extras] holds what a newer version of the app wrote and this one does not
+ * understand, as JSON text by field name. It is carried along and saved back,
+ * so opening a project in an older version never destroys anything.
+ */
+
 const val MIN_GAIN_DB = -60f
 const val MAX_GAIN_DB = 12f
 
@@ -27,6 +33,7 @@ data class Source(
     val channels: Int,
     /** At the file's own rate. */
     val frames: Long,
+    val extras: Map<String, String> = emptyMap(),
 ) {
     init {
         AudioFormat(sampleRate, channels) // rejects unsupported values
@@ -49,6 +56,7 @@ data class Clip(
     val gainDb: Float = 0f,
     val fadeIn: Long = 0,
     val fadeOut: Long = 0,
+    val extras: Map<String, String> = emptyMap(),
 ) {
     init {
         require(!range.isEmpty) { "Empty clip" }
@@ -73,6 +81,7 @@ data class Track(
     val isSolo: Boolean = false,
     /** An index into the interface's palette. */
     val color: Int = 0,
+    val extras: Map<String, String> = emptyMap(),
 ) {
     init {
         require(gainDb in MIN_GAIN_DB..MAX_GAIN_DB) { "Gain out of range: $gainDb" }
@@ -90,7 +99,12 @@ data class Track(
 }
 
 /** A named point, or a named stretch when the range is not empty. */
-data class Marker(val id: Long, val range: FrameRange, val name: String = "")
+data class Marker(
+    val id: Long,
+    val range: FrameRange,
+    val name: String = "",
+    val extras: Map<String, String> = emptyMap(),
+)
 
 data class Project(
     val name: String,
@@ -101,6 +115,7 @@ data class Project(
     val markers: List<Marker> = emptyList(),
     /** Ids are never reused, so that nothing can point at the wrong thing. */
     val nextId: Long = 1,
+    val extras: Map<String, String> = emptyMap(),
 ) {
     init {
         require(sampleRate in 1..384_000) { "Unsupported sample rate: $sampleRate" }
