@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Button
 import android.widget.TextView
+import com.audmist.audio.extractPeaks
 import com.audmist.audio.openAudio
 import com.audmist.audio.resampledTo
 import com.audmist.core.AudioBuffer
@@ -70,6 +71,12 @@ class DecodeTest(private val activity: Activity) {
         return "تحويل $seconds ث لـ $PROJECT_SAMPLE_RATE: $took ث"
     }
 
+    private fun timePeaks(source: AudioSource): String {
+        val started = System.currentTimeMillis()
+        if (extractPeaks(source) !is Outcome.Success) return "فشل استخراج القمم"
+        return "استخراج القمم: ${(System.currentTimeMillis() - started) / 1000.0} ث"
+    }
+
     private fun decode(uri: Uri): String {
         val wav = File(activity.cacheDir, "decode-test.wav")
         val started = System.currentTimeMillis()
@@ -83,7 +90,7 @@ class DecodeTest(private val activity: Activity) {
                         val took = (System.currentTimeMillis() - started) / 1000.0
                         "${it.format.sampleRate} Hz، قنوات: ${it.format.channels}\n" +
                             "المدة: $seconds ث\n$how: $took ث\n" +
-                            timeResampling(it)
+                            timeResampling(it) + "\n" + timePeaks(it)
                     }
                 },
                 onFailure = { "فشل: ${it.javaClass.simpleName}" },
