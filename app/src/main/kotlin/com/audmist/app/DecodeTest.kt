@@ -6,6 +6,11 @@ import android.net.Uri
 import android.widget.Button
 import android.widget.TextView
 import com.audmist.audio.openAudio
+import com.audmist.audio.resampledTo
+import com.audmist.core.AudioBuffer
+import com.audmist.core.AudioSource
+import com.audmist.core.Outcome
+import com.audmist.core.PROJECT_SAMPLE_RATE
 import com.audmist.core.AppLog
 import com.audmist.core.fold
 import com.audmist.core.outcomeOf
@@ -45,6 +50,26 @@ class DecodeTest(private val activity: Activity) {
         }
     }
 
+    /** Converts the first minute, to see how fast this phone does it. */
+    private fun timeResampling(source: AudioSource): String {
+        val rate = source.format.sampleRate
+        if (rate == PROJECT_SAMPLE_RATE) return "التحويل لـ $PROJECT_SAMPLE_RATE: مش محتاج"
+        val started = System.currentTimeMillis()
+        // Not closed here: it shares the source, which the caller closes
+        val converted = source.resampledTo(PROJECT_SAMPLE_RATE)
+        val block = AudioBuffer(converted.format, 4096)
+        val end = minOf(converted.totalFrames, 60L * PROJECT_SAMPLE_RATE)
+        var position = 0L
+        while (position < end) {
+            val read = converted.read(position, block)
+            if (read !is Outcome.Success) return "فشل التحويل"
+            position += read.value
+        }
+        val took = (System.currentTimeMillis() - started) / 1000.0
+        val seconds = position / PROJECT_SAMPLE_RATE
+        return "تحويل $seconds ث لـ $PROJECT_SAMPLE_RATE: $took ث"
+    }
+
     private fun decode(uri: Uri): String {
         val wav = File(activity.cacheDir, "decode-test.wav")
         val started = System.currentTimeMillis()
@@ -57,7 +82,8 @@ class DecodeTest(private val activity: Activity) {
                         val seconds = it.format.framesToMillis(it.totalFrames) / 1000.0
                         val took = (System.currentTimeMillis() - started) / 1000.0
                         "${it.format.sampleRate} Hz، قنوات: ${it.format.channels}\n" +
-                            "المدة: $seconds ث\n$how: $took ث"
+                            "المدة: $seconds ث\n$how: $took ث\n" +
+                            timeResampling(it)
                     }
                 },
                 onFailure = { "فشل: ${it.javaClass.simpleName}" },

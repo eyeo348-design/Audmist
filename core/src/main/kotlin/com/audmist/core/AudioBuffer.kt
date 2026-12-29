@@ -3,6 +3,9 @@ package com.audmist.core
 import kotlin.math.abs
 import kotlin.math.max
 
+/** The rate everything is brought to when tracks play or mix together. */
+const val PROJECT_SAMPLE_RATE = 48_000
+
 data class AudioFormat(val sampleRate: Int, val channels: Int) {
     init {
         require(sampleRate in 1..384_000) { "Unsupported sample rate: $sampleRate" }
