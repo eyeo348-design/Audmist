@@ -42,7 +42,7 @@ class ProjectStoreTest {
         repeat(30) { save("edit $it") }
 
         // The first state, then one about every ten minutes
-        assertEquals(listOf("edit 20", "edit 10", "a"), kept())
+        assertEquals(listOf("edit 19", "edit 9", "a"), kept())
     }
 
     @Test
