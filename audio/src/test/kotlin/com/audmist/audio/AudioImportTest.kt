@@ -54,12 +54,21 @@ class AudioImportTest {
         val decoded = MemoryAudioSource(AudioFormat(48000, 1), floatArrayOf(0f))
 
         val result = readDirectlyOrDecode(channelOf("OggS, not a wav file".toByteArray())) {
-            Outcome.Success(decoded)
+            Outcome.Success(ImportedAudio(decoded, wasDecoded = true))
         }
 
         val audio = (result as Outcome.Success).value
         assertTrue(audio.wasDecoded)
         assertEquals(decoded, audio.source)
+    }
+
+    @Test
+    fun onlyAClearShortageCountsAsCut() {
+        assertTrue(looksCut(500_000, 9_000, 48000))
+        assertTrue(looksCut(100_000_000, 80L * 48000, 48000))
+        assertFalse(looksCut(100_000_000, 95L * 48000, 48000))
+        assertFalse(looksCut(500_000, 20_000, 48000))
+        assertFalse(looksCut(0, 0, 48000))
     }
 
     @Test

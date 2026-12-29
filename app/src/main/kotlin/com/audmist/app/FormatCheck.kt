@@ -39,17 +39,20 @@ fun checkAllFormats(context: Context): String {
     val accepted = broken.mapNotNull { name ->
         val outcome = outcomeOf { openBroken(context, name) }
         val problem = if (outcome is Outcome.Success) outcome.value else "خطأ غير متوقع"
-        AppLog.i("FormatCheck", "broken $name: ${problem ?: "refused as expected"}")
+        AppLog.i("FormatCheck", "broken $name: ${problem ?: "handled as expected"}")
         problem?.let { "$name: $it" }
     }
     val took = (System.currentTimeMillis() - started) / 1000.0
     val summary = "نجح ${names.size - failures.size} من ${names.size}\n" +
-        "التالف اترفض صح: ${broken.size - accepted.size} من ${broken.size}\n" +
+        "التالف اتعامل معاه صح: ${broken.size - accepted.size} من ${broken.size}\n" +
         "الزمن: $took ث"
     return (listOf(summary) + failures + accepted).joinToString("\n")
 }
 
-/** A damaged or unsupported file must be refused with a clear reason. Null when it was. */
+/**
+ * A damaged or unsupported file must be refused with a clear reason. A file that
+ * is only cut short ("cut") must open with a warning. Null when handled well.
+ */
 private fun openBroken(context: Context, name: String): String? {
     val input = File(context.cacheDir, "format-input")
     val wav = File(context.cacheDir, "format-decoded.wav")
@@ -60,7 +63,7 @@ private fun openBroken(context: Context, name: String): String? {
         return when (opened) {
             is Outcome.Success -> {
                 opened.value.source.close()
-                "اتفتح رغم إنه تالف"
+                if (name.startsWith("cut") && opened.value.isIncomplete) null else "اتفتح من غير تنبيه"
             }
             is Outcome.Failure -> when (opened.error) {
                 is AppError.UnsupportedFormat, is AppError.CorruptedData -> null
@@ -89,6 +92,7 @@ private fun check(context: Context, name: String): String? {
         }
         return opened.value.source.use { source ->
             when {
+                opened.value.isIncomplete -> "اتقال إنه ناقص وهو سليم"
                 source.format.sampleRate != rate -> "المعدل ${source.format.sampleRate}"
                 source.format.channels != channels -> "القنوات ${source.format.channels}"
                 else -> checkTone(source) ?: checkTone(source.resampledTo(PROJECT_SAMPLE_RATE))

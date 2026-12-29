@@ -5,7 +5,6 @@ import com.audmist.core.AppError
 import com.audmist.core.AudioSource
 import com.audmist.core.Outcome
 import com.audmist.core.flatMap
-import com.audmist.core.map
 import com.audmist.core.outcomeOf
 import java.io.File
 import java.nio.channels.FileChannel
@@ -15,8 +14,13 @@ import java.nio.channels.FileChannel
  *
  * [wasDecoded] is false when the original is read in place, and true when it was
  * first decoded into the cache file, which the caller deletes when done with it.
+ * [isIncomplete] warns that the file seems cut off: what could be read is kept.
  */
-class ImportedAudio(val source: AudioSource, val wasDecoded: Boolean)
+class ImportedAudio(
+    val source: AudioSource,
+    val wasDecoded: Boolean,
+    val isIncomplete: Boolean = false,
+)
 
 /**
  * The single way to open a user's file. The format is detected from the content,
@@ -42,13 +46,13 @@ fun openAudio(
 /** Takes ownership of [channel]. */
 internal fun readDirectlyOrDecode(
     channel: FileChannel,
-    decode: () -> Outcome<AudioSource>,
+    decode: () -> Outcome<ImportedAudio>,
 ): Outcome<ImportedAudio> = when (val direct = openWav(channel)) {
     is Outcome.Success -> Outcome.Success(ImportedAudio(direct.value, wasDecoded = false))
     // Not a WAV we can read ourselves. A damaged WAV is reported, not retried
     is Outcome.Failure ->
         if (direct.error is AppError.UnsupportedFormat) {
-            decode().map { ImportedAudio(it, wasDecoded = true) }
+            decode()
         } else {
             direct
         }

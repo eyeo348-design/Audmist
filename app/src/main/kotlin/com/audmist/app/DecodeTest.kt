@@ -107,7 +107,8 @@ class DecodeTest(private val activity: Activity) {
                         val took = (System.currentTimeMillis() - started) / 1000.0
                         "${it.format.sampleRate} Hz، قنوات: ${it.format.channels}\n" +
                             "المدة: $length (${it.totalFrames} عينة)\n$how: $took ث\n" +
-                            timeResampling(it) + "\n" + timePeaks(it)
+                            timeResampling(it) + "\n" + timePeaks(it) +
+                            if (audio.isIncomplete) "\nتنبيه: الملف شكله ناقص، اتفتح الجزء السليم بس." else ""
                     }
                 },
                 onFailure = { it.userMessage() },

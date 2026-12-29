@@ -22,15 +22,19 @@ private class DecodeException(val error: AppError) : Exception()
 private fun unsupported(cause: Throwable? = null): Nothing =
     throw DecodeException(AppError.UnsupportedFormat(cause))
 
-/** Decodes the first audio track of a compressed file into a WAV file. */
+/**
+ * Decodes the first audio track of a compressed file into a WAV file. Returns the
+ * length the file claims to have, in microseconds, or 0 when it does not say.
+ */
 internal object MediaCodecDecoder {
     fun decode(
         input: FileDescriptor,
         destination: File,
         isCancelled: () -> Boolean,
         onProgress: (Float) -> Unit,
-    ): Outcome<Unit> {
+    ): Outcome<Long> {
         val temp = File(destination.path + ".tmp")
+        var declaredUs = 0L
         return try {
             val extractor = MediaExtractor()
             try {
@@ -44,12 +48,12 @@ internal object MediaCodecDecoder {
                     extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
                 } ?: unsupported()
                 extractor.selectTrack(track)
-                decodeTrack(extractor, extractor.getTrackFormat(track), temp, isCancelled, onProgress)
+                declaredUs = decodeTrack(extractor, extractor.getTrackFormat(track), temp, isCancelled, onProgress)
             } finally {
                 extractor.release()
             }
             if (!temp.renameTo(destination)) throw IOException("Could not rename ${temp.name}")
-            Outcome.Success(Unit)
+            Outcome.Success(declaredUs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -75,7 +79,7 @@ internal object MediaCodecDecoder {
         output: File,
         isCancelled: () -> Boolean,
         onProgress: (Float) -> Unit,
-    ) {
+    ): Long {
         val mime = format.getString(MediaFormat.KEY_MIME) ?: unsupported()
         val duration = if (format.containsKey(MediaFormat.KEY_DURATION)) {
             format.getLong(MediaFormat.KEY_DURATION)
@@ -171,6 +175,7 @@ internal object MediaCodecDecoder {
         } finally {
             codec.release()
         }
+        return duration
     }
 
     /** Fails at once, not after minutes of decoding, when the result cannot fit. */
