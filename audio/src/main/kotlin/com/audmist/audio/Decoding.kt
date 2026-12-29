@@ -18,10 +18,10 @@ internal fun decodeToWav(
     isCancelled: () -> Boolean = { false },
     onProgress: (Float) -> Unit = {},
 ): Outcome<ImportedAudio> =
-    MediaCodecDecoder.decode(input, destination, isCancelled, onProgress).flatMap { declaredUs ->
+    MediaCodecDecoder.decode(input, destination, isCancelled, onProgress).flatMap { decoded ->
         openWav(destination).map {
-            val cut = looksCut(declaredUs, it.totalFrames, it.format.sampleRate)
-            ImportedAudio(it, wasDecoded = true, isIncomplete = cut)
+            val cut = looksCut(decoded.declaredUs, it.totalFrames, it.format.sampleRate)
+            ImportedAudio(it, wasDecoded = true, isIncomplete = cut, timings = decoded.timings)
         }
     }
 

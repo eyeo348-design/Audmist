@@ -20,6 +20,8 @@ class ImportedAudio(
     val source: AudioSource,
     val wasDecoded: Boolean,
     val isIncomplete: Boolean = false,
+    /** Null when nothing was decoded. */
+    val timings: DecodeTimings? = null,
 )
 
 /**

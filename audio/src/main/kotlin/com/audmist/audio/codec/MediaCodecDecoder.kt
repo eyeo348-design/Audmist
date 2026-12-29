@@ -4,6 +4,7 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import com.audmist.audio.DecodeTimings
 import com.audmist.core.AppError
 import com.audmist.core.AppLog
 import com.audmist.core.Outcome
@@ -22,20 +23,23 @@ private class DecodeException(val error: AppError) : Exception()
 private fun unsupported(cause: Throwable? = null): Nothing =
     throw DecodeException(AppError.UnsupportedFormat(cause))
 
-/**
- * Decodes the first audio track of a compressed file into a WAV file. Returns the
- * length the file claims to have, in microseconds, or 0 when it does not say.
- */
+/** [declaredUs] is the length the file claims to have, 0 when it does not say. */
+internal class Decoded(val declaredUs: Long, val timings: DecodeTimings)
+
+/** Decodes the first audio track of a compressed file into a WAV file. */
 internal object MediaCodecDecoder {
     fun decode(
         input: FileDescriptor,
         destination: File,
         isCancelled: () -> Boolean,
         onProgress: (Float) -> Unit,
-    ): Outcome<Long> {
+    ): Outcome<Decoded> {
         val temp = File(destination.path + ".tmp")
-        var declaredUs = 0L
+        val started = System.nanoTime()
         return try {
+            var declaredUs = 0L
+            var readNanos = 0L
+            var writeNanos = 0L
             val extractor = MediaExtractor()
             try {
                 try {
@@ -48,12 +52,19 @@ internal object MediaCodecDecoder {
                     extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
                 } ?: unsupported()
                 extractor.selectTrack(track)
-                declaredUs = decodeTrack(extractor, extractor.getTrackFormat(track), temp, isCancelled, onProgress)
+                decodeTrack(extractor, extractor.getTrackFormat(track), temp, isCancelled, onProgress)
+                    .let { (duration, read, write) ->
+                        declaredUs = duration
+                        readNanos = read
+                        writeNanos = write
+                    }
             } finally {
                 extractor.release()
             }
             if (!temp.renameTo(destination)) throw IOException("Could not rename ${temp.name}")
-            Outcome.Success(declaredUs)
+            val codecNanos = System.nanoTime() - started - readNanos - writeNanos
+            val timings = DecodeTimings(readNanos / 1_000_000, codecNanos / 1_000_000, writeNanos / 1_000_000)
+            Outcome.Success(Decoded(declaredUs, timings))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -79,7 +90,9 @@ internal object MediaCodecDecoder {
         output: File,
         isCancelled: () -> Boolean,
         onProgress: (Float) -> Unit,
-    ): Long {
+    ): Triple<Long, Long, Long> { // declared length, time reading, time writing
+        var readNanos = 0L
+        var writeNanos = 0L
         val mime = format.getString(MediaFormat.KEY_MIME) ?: unsupported()
         val duration = if (format.containsKey(MediaFormat.KEY_DURATION)) {
             format.getLong(MediaFormat.KEY_DURATION)
@@ -118,6 +131,7 @@ internal object MediaCodecDecoder {
                         val index = codec.dequeueInputBuffer(0)
                         if (index < 0) break
                         val buffer = codec.getInputBuffer(index) ?: error("No input buffer")
+                        val readStarted = System.nanoTime()
                         val size = extractor.readSampleData(buffer, 0)
                         if (size < 0) {
                             codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -126,6 +140,7 @@ internal object MediaCodecDecoder {
                             codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
                             extractor.advance()
                         }
+                        readNanos += System.nanoTime() - readStarted
                         worked = true
                     }
 
@@ -143,7 +158,9 @@ internal object MediaCodecDecoder {
                                 val buffer = codec.getOutputBuffer(index) ?: error("No output buffer")
                                 buffer.position(info.offset)
                                 buffer.limit(info.offset + info.size)
+                                val writeStarted = System.nanoTime()
                                 target.write(buffer)
+                                writeNanos += System.nanoTime() - writeStarted
                                 if (duration > 0) {
                                     onProgress((info.presentationTimeUs.toFloat() / duration).coerceIn(0f, 1f))
                                 }
@@ -170,12 +187,14 @@ internal object MediaCodecDecoder {
                         }
                     }
                 }
+                val finishStarted = System.nanoTime()
                 (writer ?: throw DecodeException(AppError.CorruptedData())).finish()
+                writeNanos += System.nanoTime() - finishStarted
             }
         } finally {
             codec.release()
         }
-        return duration
+        return Triple(duration, readNanos, writeNanos)
     }
 
     /** Fails at once, not after minutes of decoding, when the result cannot fit. */
