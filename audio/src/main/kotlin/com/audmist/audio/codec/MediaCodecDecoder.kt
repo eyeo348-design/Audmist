@@ -79,6 +79,7 @@ internal object MediaCodecDecoder {
         } else {
             0L
         }
+        AppLog.i("Decoder", "Decoding $mime")
         val codec = try {
             MediaCodec.createDecoderByType(mime)
         } catch (e: Exception) {

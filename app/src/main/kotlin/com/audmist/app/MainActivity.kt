@@ -8,7 +8,7 @@ import com.audmist.core.AppLog
 import com.audmist.ui.homeView
 
 class MainActivity : Activity() {
-    private var mp3Test: Mp3Test? = null
+    private var decodeTest: DecodeTest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -20,7 +20,7 @@ class MainActivity : Activity() {
             fitsSystemWindows = true
         }
         if (BuildConfig.DEBUG) {
-            val test = Mp3Test(this).also { mp3Test = it }
+            val test = DecodeTest(this).also { decodeTest = it }
             layout.addView(test.button)
             layout.addView(test.result)
         }
@@ -33,6 +33,6 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        mp3Test?.onResult(requestCode, resultCode, data)
+        decodeTest?.onResult(requestCode, resultCode, data)
     }
 }

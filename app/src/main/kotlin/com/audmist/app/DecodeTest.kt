@@ -13,29 +13,31 @@ import com.audmist.core.flatMap
 import java.io.File
 import kotlin.concurrent.thread
 
-private const val PICK_MP3 = 1
+private const val PICK_AUDIO = 1
 
-/** Temporary tool for debug builds: decodes a picked MP3 and shows the result. */
-class Mp3Test(private val activity: Activity) {
+/** Temporary tool for debug builds: decodes a picked audio or video file and shows the result. */
+class DecodeTest(private val activity: Activity) {
     val result = TextView(activity).apply { setPadding(24, 8, 24, 8) }
     val button = Button(activity).apply {
-        text = "اختبار MP3"
+        text = "اختبار فك الترميز"
         setOnClickListener {
             val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("audio/mpeg")
-            activity.startActivityForResult(pick, PICK_MP3)
+                .setType("*/*")
+                // Video is allowed too: only its sound is decoded
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/mp4"))
+            activity.startActivityForResult(pick, PICK_AUDIO)
         }
     }
 
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data ?: return
-        if (requestCode != PICK_MP3 || resultCode != Activity.RESULT_OK) return
+        if (requestCode != PICK_AUDIO || resultCode != Activity.RESULT_OK) return
         button.isEnabled = false
         result.text = "جاري فك الترميز..."
-        thread(name = "mp3-test") {
+        thread(name = "decode-test") {
             val message = decode(uri)
-            AppLog.i("Mp3Test", message)
+            AppLog.i("DecodeTest", message)
             activity.runOnUiThread {
                 result.text = message
                 button.isEnabled = true
@@ -44,7 +46,7 @@ class Mp3Test(private val activity: Activity) {
     }
 
     private fun decode(uri: Uri): String {
-        val wav = File(activity.cacheDir, "mp3-test.wav")
+        val wav = File(activity.cacheDir, "decode-test.wav")
         val started = System.currentTimeMillis()
         return outcomeOf { activity.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open file") }
             .flatMap { file -> file.use { decodeToWav(it.fileDescriptor, wav) } }
