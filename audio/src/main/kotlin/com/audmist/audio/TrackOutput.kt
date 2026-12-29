@@ -1,6 +1,7 @@
 package com.audmist.audio
 
 import android.media.AudioAttributes
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import com.audmist.core.AppError
 import com.audmist.core.AppLog
@@ -63,10 +64,28 @@ private class TrackOutput(override val format: AudioFormat) : AudioOutput {
         AppLog.i("Output", "Opened $format, buffer ${track.bufferSizeInFrames} frames")
     }
 
-    // The counter is 32 bits without a sign
+    private val stamp = AudioTimestamp()
+    private var stampsAfter = 0L // older timestamps are from before a pause
+    private var latency = 0L // handed to Android but not yet out of the speaker
+    private var reported = 0L
+
+    /**
+     * What is coming out of the speaker now, so that the playhead matches the
+     * ear. Android says when a frame reaches the output; its plain counter runs
+     * ahead by the latency and only fills in until the first timestamp.
+     */
     override val playedFrames: Long
         get() = synchronized(this) {
-            if (released) 0 else track.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
+            if (released || paused) return reported
+            // The counter is 32 bits without a sign
+            val head = track.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
+            val now = System.nanoTime()
+            if (track.getTimestamp(stamp) && stamp.nanoTime >= stampsAfter) {
+                val heard = stamp.framePosition + (now - stamp.nanoTime) * format.sampleRate / 1_000_000_000
+                latency = (head - heard).coerceIn(0L, format.sampleRate.toLong())
+            }
+            reported = maxOf(reported, head - latency)
+            reported
         }
 
     override fun write(buffer: AudioBuffer): Outcome<Unit> {
@@ -96,6 +115,7 @@ private class TrackOutput(override val format: AudioFormat) : AudioOutput {
         val silence = FloatArray(track.bufferSizeInFrames * format.channels)
         if (send(silence, silence.size) != null) return
 
+        // The silence above has pushed the end through the latency
         var last = -1L
         var stuck = 0L
         while (!stopped && playedFrames < writtenFrames && stuck < STUCK_MS) {
@@ -108,12 +128,14 @@ private class TrackOutput(override val format: AudioFormat) : AudioOutput {
 
     @Synchronized
     override fun pause() {
+        playedFrames // remembered while paused
         paused = true
         if (!released) track.pause()
     }
 
     @Synchronized
     override fun resume() {
+        stampsAfter = System.nanoTime()
         paused = false
         if (!released && !stopped) track.play()
     }

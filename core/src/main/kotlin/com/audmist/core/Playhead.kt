@@ -8,7 +8,15 @@ private const val NANOS = 1_000_000_000L
  * second; between reports the position is carried forward by the clock, so the
  * line glides. Ask it once per screen frame, from one thread.
  */
-class Playhead(private val sampleRate: Int, private val totalFrames: Long) {
+class Playhead(
+    private val sampleRate: Int,
+    private val totalFrames: Long,
+    /**
+     * Extra delay the phone does not report, as with some Bluetooth headphones,
+     * set by the user. Holds the line back while playing.
+     */
+    private val delayFrames: () -> Long = { 0 },
+) {
     private var state = PlaybackState()
     private var shown = 0L
 
@@ -22,7 +30,7 @@ class Playhead(private val sampleRate: Int, private val totalFrames: Long) {
         if (state.status != PlaybackStatus.PLAYING) return state.position
         // Never far ahead of the last report: a stalled player must not seem to run
         val elapsed = (nanos - state.reportedAt).coerceIn(0, MAX_AHEAD_NANOS)
-        var frame = state.position + elapsed * sampleRate / NANOS
+        var frame = (state.position + elapsed * sampleRate / NANOS - delayFrames()).coerceAtLeast(0)
         val loop = state.loop
         if (loop != null && state.position < loop.end && frame >= loop.end) {
             frame = loop.start + (frame - loop.end) % loop.length

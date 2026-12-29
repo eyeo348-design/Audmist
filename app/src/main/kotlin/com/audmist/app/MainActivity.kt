@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import com.audmist.core.AppLog
 import com.audmist.ui.homeView
 
@@ -18,7 +19,6 @@ class MainActivity : Activity() {
             "${BuildConfig.COMMIT_HASH}\n${BuildConfig.COMMIT_NAME}"
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            fitsSystemWindows = true
         }
         if (BuildConfig.DEBUG) {
             val test = DecodeTest(this).also { decodeTest = it }
@@ -27,14 +27,24 @@ class MainActivity : Activity() {
             layout.addView(test.progress)
             val player = PlayTest(this).also { playTest = it }
             layout.addView(player.button)
+            layout.addView(player.syncButton)
             layout.addView(player.panel)
             layout.addView(test.result)
         }
         layout.addView(
             homeView(this, buildInfo),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f),
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            ),
         )
-        setContentView(layout)
+        // The debug tools can be taller than the screen
+        setContentView(ScrollView(this).apply {
+            fitsSystemWindows = true
+            isFillViewport = true
+            addView(layout)
+        })
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

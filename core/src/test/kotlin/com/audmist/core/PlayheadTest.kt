@@ -52,6 +52,27 @@ class PlayheadTest {
     }
 
     @Test
+    fun userDelayHoldsTheLineBackOnlyWhilePlaying() {
+        val late = Playhead(1000, 10_000) { 200 }
+        late.update(playing(500, at = 0))
+        assertEquals(350L, late.frameAt(50 * millis))
+
+        late.update(PlaybackState(PlaybackStatus.PAUSED, 520))
+        assertEquals(520L, late.frameAt(60 * millis))
+    }
+
+    @Test
+    fun clicksFallOnWholeSeconds() {
+        val source = ClickSource(seconds = 2, sampleRate = 1000)
+        val buffer = AudioBuffer(source.format, 2000)
+        source.read(0, buffer)
+
+        val loud = (0 until 2000).filter { kotlin.math.abs(buffer.channel(0)[it]) > 0.1f }
+
+        assertEquals(true, loud.isNotEmpty() && loud.all { it % 1000 < 20 })
+    }
+
+    @Test
     fun viewFollowsOnlyWhenTheLineLeaves() {
         val view = Viewport(start = 0.0, framesPerPixel = 10.0)
 

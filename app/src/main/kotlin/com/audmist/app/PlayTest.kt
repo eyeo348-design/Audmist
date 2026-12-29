@@ -22,6 +22,7 @@ import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
 import com.audmist.core.AppLog
 import com.audmist.core.AudioSource
+import com.audmist.core.ClickSource
 import com.audmist.core.FrameRange
 import com.audmist.core.PlaybackController
 import com.audmist.core.PlaybackState
@@ -39,6 +40,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val PICK_FOR_PLAY = 2
 private const val METER_FLOOR_DB = -48f
+private const val DELAY_KEY = "extra_delay_ms"
 
 /** Temporary tool for debug builds: plays a picked file. */
 class PlayTest(private val activity: Activity) {
@@ -51,6 +53,30 @@ class PlayTest(private val activity: Activity) {
     private var resumeOnStart = false
     private var playhead: Playhead? = null
     private var ticking = false
+    private var checkingSync = false
+
+    private val preferences = activity.getSharedPreferences("playback", Context.MODE_PRIVATE)
+    private var delayMillis = preferences.getInt(DELAY_KEY, 0)
+
+    /** Lights up as each beep of the sync check should be heard. */
+    private val flash = TextView(activity).apply {
+        text = "●"
+        textSize = 72f
+        gravity = android.view.Gravity.CENTER
+        visibility = View.GONE
+    }
+
+    private val delayLabel = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
+
+    val syncButton = Button(activity).apply {
+        text = "اختبار المزامنة"
+        setOnClickListener {
+            close()
+            checkingSync = true
+            panel.visibility = View.VISIBLE
+            load(ClickSource())
+        }
+    }
 
     /** Runs once per screen frame while something is playing. */
     private val tick = object : Choreographer.FrameCallback {
@@ -157,6 +183,16 @@ class PlayTest(private val activity: Activity) {
             .show()
     }
 
+    private fun changeDelay(millis: Int) {
+        delayMillis = (delayMillis + millis).coerceIn(-200, 500)
+        preferences.edit().putInt(DELAY_KEY, delayMillis).apply()
+        showDelay()
+    }
+
+    private fun showDelay() {
+        delayLabel.text = "تأخير إضافي للسماعة: $delayMillis ms"
+    }
+
     private fun jumpButton(label: String, jump: (PlaybackController) -> Unit) = Button(activity).apply {
         text = label
         setOnClickListener { controller?.let(jump) }
@@ -189,12 +225,26 @@ class PlayTest(private val activity: Activity) {
             addView(stopButton, third)
             addView(loopButton, third)
         })
+        addView(delayLabel)
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
+                text = "−20"
+                setOnClickListener { changeDelay(-20) }
+            }, half)
+            addView(Button(activity).apply {
+                text = "+20"
+                setOnClickListener { changeDelay(20) }
+            }, half)
+        })
     }
 
     val panel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
         addView(time)
+        addView(flash)
         addView(controls)
     }
 
@@ -233,6 +283,7 @@ class PlayTest(private val activity: Activity) {
         val uri = data?.data ?: return
         if (requestCode != PICK_FOR_PLAY || resultCode != Activity.RESULT_OK) return
         close()
+        checkingSync = false
         val current = Opening().also { opening = it }
         panel.visibility = View.VISIBLE
         controls.visibility = View.GONE
@@ -264,7 +315,9 @@ class PlayTest(private val activity: Activity) {
     private fun load(source: AudioSource) {
         total = source.totalFrames
         timebase = Timebase(source.format.sampleRate)
-        playhead = Playhead(timebase.sampleRate, total)
+        playhead = Playhead(timebase.sampleRate, total) { delayMillis * timebase.sampleRate / 1000L }
+        flash.visibility = if (checkingSync) View.INVISIBLE else View.GONE
+        showDelay()
         controls.visibility = View.VISIBLE
         lateinit var created: PlaybackController
         created = PlaybackController(source, ::openAudioOutput) { state ->
@@ -305,6 +358,12 @@ class PlayTest(private val activity: Activity) {
     private fun showPosition() {
         if (dragging) return
         val position = playhead?.frameAt(System.nanoTime()) ?: return
+        // Lit for the first moment of every second
+        if (checkingSync) {
+            val lit = controller?.state?.status == PlaybackStatus.PLAYING &&
+                position % timebase.sampleRate < timebase.sampleRate / 8
+            flash.visibility = if (lit) View.VISIBLE else View.INVISIBLE
+        }
         time.text = "${clock(position)}\nعينة $position — دوس للانتقال"
         seek.progress = if (total > 0) (position * seek.max / total).toInt() else 0
     }
