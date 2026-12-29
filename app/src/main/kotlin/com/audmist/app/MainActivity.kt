@@ -9,6 +9,7 @@ import com.audmist.ui.homeView
 
 class MainActivity : Activity() {
     private var decodeTest: DecodeTest? = null
+    private var playTest: PlayTest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,6 +25,9 @@ class MainActivity : Activity() {
             layout.addView(test.button)
             layout.addView(test.formatsButton)
             layout.addView(test.progress)
+            val player = PlayTest(this).also { playTest = it }
+            layout.addView(player.button)
+            layout.addView(player.panel)
             layout.addView(test.result)
         }
         layout.addView(
@@ -36,5 +40,12 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         decodeTest?.onResult(requestCode, resultCode, data)
+        playTest?.onResult(requestCode, resultCode, data)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Playing in the background comes with its own service later
+        playTest?.stop()
     }
 }

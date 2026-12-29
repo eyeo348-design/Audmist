@@ -1,0 +1,76 @@
+package com.audmist.core
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlaybackTest {
+    private val format = AudioFormat(48000, 1)
+
+    /** Keeps what it is given, and "hears" it at once. */
+    private inner class FakeOutput : AudioOutput {
+        override val format = this@PlaybackTest.format
+        val heard = mutableListOf<Float>()
+        var finished = false
+        var failure: AppError? = null
+        override val playedFrames get() = heard.size.toLong()
+
+        override fun write(buffer: AudioBuffer): Outcome<Unit> {
+            failure?.let { return Outcome.Failure(it) }
+            for (i in 0 until buffer.frames) heard += buffer.channel(0)[i]
+            return Outcome.Success(Unit)
+        }
+
+        override fun finish() {
+            finished = true
+        }
+
+        override fun pause() = Unit
+        override fun resume() = Unit
+        override fun stop() = Unit
+        override fun close() = Unit
+    }
+
+    private val samples = FloatArray(5000) { it / 5000f }
+    private val source = MemoryAudioSource(format, samples)
+
+    @Test
+    fun playsEverythingInOrderFromTheAskedPosition() {
+        val output = FakeOutput()
+        val positions = mutableListOf<Long>()
+
+        play(source, output, from = 100) { position, _ -> positions += position }
+
+        assertArrayEquals(samples.copyOfRange(100, 5000), output.heard.toFloatArray(), 0f)
+        assertTrue(output.finished)
+        assertEquals(5000L, positions.last())
+        assertEquals(positions.sorted(), positions)
+    }
+
+    @Test
+    fun reportsTheLevelOfEachBlock() {
+        val peaks = mutableListOf<Float>()
+
+        play(source, FakeOutput()) { _, peak -> peaks += peak }
+
+        assertEquals(2047 / 5000f, peaks.first(), 1e-6f)
+    }
+
+    @Test
+    fun stoppingLeavesTheRestUnplayed() {
+        val output = FakeOutput()
+
+        play(source, output, isStopped = { output.heard.isNotEmpty() })
+
+        assertEquals(2048, output.heard.size)
+        assertEquals(false, output.finished)
+    }
+
+    @Test
+    fun errorsAreReturned() {
+        val output = FakeOutput().apply { failure = AppError.Io() }
+
+        assertEquals(Outcome.Failure(output.failure!!), play(source, output))
+    }
+}
