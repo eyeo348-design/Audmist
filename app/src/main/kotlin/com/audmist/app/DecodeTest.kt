@@ -25,7 +25,7 @@ class DecodeTest(private val activity: Activity) {
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*")
                 // Video is allowed too: only its sound is decoded
-                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "video/mp4"))
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/ogg", "video/mp4"))
             activity.startActivityForResult(pick, PICK_AUDIO)
         }
     }
