@@ -1,0 +1,18 @@
+{
+  "format": "audmist-project",
+  "version": 1,
+  "savedBy": "0.0.1",
+  "name": "حلقة 1",
+  "sampleRate": 48000,
+  "nextId": 5,
+  "sources": [
+    { "id": 1, "file": "media/1.mp3", "name": "song.mp3", "sampleRate": 44100, "channels": 2, "frames": 441000 }
+  ],
+  "tracks": [
+    { "id": 2, "name": "صوتي", "gainDb": -3.0, "pan": 0.5, "muted": false, "solo": true, "color": 2,
+      "clips": [
+        { "id": 3, "source": 1, "start": 0, "end": 480000, "position": 0, "gainDb": 0.0, "fadeIn": 0, "fadeOut": 24000 }
+      ] }
+  ],
+  "markers": [ { "id": 4, "start": 96000, "end": 96000, "name": "المقدمة" } ]
+}

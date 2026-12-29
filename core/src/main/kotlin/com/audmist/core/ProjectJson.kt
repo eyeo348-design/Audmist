@@ -20,10 +20,17 @@ import kotlinx.serialization.json.boolean
 private const val FORMAT = "audmist-project"
 private const val VERSION = 1
 
+/**
+ * One step for every version that was ever replaced: the key is the old version.
+ * Raising [VERSION] without adding the step fails to open old projects, so add
+ * both together, with a sample file of the old version in the tests.
+ */
+private val UPGRADES = emptyMap<Int, Upgrade>()
+
 /** Features beyond version 1 that this app can play, by their id in "requires". */
 private val SUPPORTED = emptySet<String>()
 
-private val PROJECT_KEYS = setOf("format", "version", "name", "sampleRate", "nextId", "sources", "tracks", "markers")
+private val PROJECT_KEYS = setOf("format", "version", "savedBy", "name", "sampleRate", "nextId", "sources", "tracks", "markers")
 private val SOURCE_KEYS = setOf("id", "file", "name", "sampleRate", "channels", "frames")
 private val TRACK_KEYS = setOf("id", "name", "gainDb", "pan", "muted", "solo", "color", "clips")
 private val CLIP_KEYS = setOf("id", "source", "start", "end", "position", "gainDb", "fadeIn", "fadeOut")
@@ -32,8 +39,16 @@ private val MARKER_KEYS = setOf("id", "start", "end", "name")
 /**
  * [missingFeatures] names what the project uses and this version cannot play.
  * It still opens and saves without losing them.
+ *
+ * [savedBy] is the version of the app that last saved it. [upgradedFrom] is set
+ * when the file is of an older format: keep a copy of it before saving over it.
  */
-data class LoadedProject(val project: Project, val missingFeatures: List<String> = emptyList())
+data class LoadedProject(
+    val project: Project,
+    val missingFeatures: List<String> = emptyList(),
+    val savedBy: String? = null,
+    val upgradedFrom: Int? = null,
+)
 
 /**
  * project.json, described in PROJECT_FORMAT.md. The names in the file are
@@ -43,9 +58,10 @@ data class LoadedProject(val project: Project, val missingFeatures: List<String>
 object ProjectJson {
     private val json = Json { prettyPrint = true }
 
-    fun write(project: Project): String = json.encodeToString(JsonObject.serializer(), buildJsonObject {
+    fun write(project: Project, savedBy: String? = null): String = json.encodeToString(JsonObject.serializer(), buildJsonObject {
         put("format", FORMAT)
         put("version", VERSION)
+        if (savedBy != null) put("savedBy", savedBy)
         put("name", project.name)
         put("sampleRate", project.sampleRate)
         put("nextId", project.nextId)
@@ -106,12 +122,19 @@ object ProjectJson {
             version < 1 -> Outcome.Failure(AppError.CorruptedData())
             minVersion > VERSION -> Outcome.Failure(AppError.NewerVersion())
             else -> {
-                var project = project(root)
+                var project = project(root.upgraded(version, VERSION, UPGRADES))
                 // Saved back with its own version, not lowered to ours
                 if (version > VERSION) {
                     project = project.copy(extras = project.extras + ("version" to version.toString()))
                 }
-                Outcome.Success(LoadedProject(project, missingFeatures(root)))
+                Outcome.Success(
+                    LoadedProject(
+                        project = project,
+                        missingFeatures = missingFeatures(root),
+                        savedBy = (root["savedBy"] as? JsonPrimitive)?.content,
+                        upgradedFrom = version.takeIf { it < VERSION },
+                    ),
+                )
             }
         }
     } catch (e: Exception) {
