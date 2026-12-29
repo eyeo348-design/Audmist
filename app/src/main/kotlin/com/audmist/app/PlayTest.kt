@@ -10,6 +10,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.view.View
 import android.text.InputType
+import android.view.Choreographer
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -25,6 +26,7 @@ import com.audmist.core.FrameRange
 import com.audmist.core.PlaybackController
 import com.audmist.core.PlaybackState
 import com.audmist.core.PlaybackStatus
+import com.audmist.core.Playhead
 import com.audmist.core.Samples
 import com.audmist.core.Timebase
 import com.audmist.core.flatMap
@@ -47,6 +49,19 @@ class PlayTest(private val activity: Activity) {
     private var visible = false
     private var dragging = false
     private var resumeOnStart = false
+    private var playhead: Playhead? = null
+    private var ticking = false
+
+    /** Runs once per screen frame while something is playing. */
+    private val tick = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            val state = controller?.state
+            ticking = visible && state?.status == PlaybackStatus.PLAYING
+            if (!ticking) return
+            showPosition()
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
 
     private val focus = PlaybackFocus(
         activity,
@@ -77,7 +92,7 @@ class PlayTest(private val activity: Activity) {
     }
     private val meter = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
     private val seek = SeekBar(activity).apply {
-        max = 1000
+        max = 10_000
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
                 if (fromUser) time.text = clock(total * value / bar.max)
@@ -249,6 +264,7 @@ class PlayTest(private val activity: Activity) {
     private fun load(source: AudioSource) {
         total = source.totalFrames
         timebase = Timebase(source.format.sampleRate)
+        playhead = Playhead(timebase.sampleRate, total)
         controls.visibility = View.VISIBLE
         lateinit var created: PlaybackController
         created = PlaybackController(source, ::openAudioOutput) { state ->
@@ -273,13 +289,23 @@ class PlayTest(private val activity: Activity) {
         }
         val decibels = Samples.toDecibels(state.peak).coerceIn(METER_FLOOR_DB, 0f)
         meter.progress = ((1 - decibels / METER_FLOOR_DB) * 100).toInt()
+        playhead?.update(state)
         state.error?.let {
             AppLog.e("PlayTest", "Playback failed", it.cause)
             time.text = it.userMessage()
             return
         }
+        showPosition()
+        if (playing && !ticking) {
+            ticking = true
+            Choreographer.getInstance().postFrameCallback(tick)
+        }
+    }
+
+    private fun showPosition() {
         if (dragging) return
-        time.text = "${clock(state.position)}\nعينة ${state.position} — دوس للانتقال"
-        seek.progress = if (total > 0) (state.position * seek.max / total).toInt() else 0
+        val position = playhead?.frameAt(System.nanoTime()) ?: return
+        time.text = "${clock(position)}\nعينة $position — دوس للانتقال"
+        seek.progress = if (total > 0) (position * seek.max / total).toInt() else 0
     }
 }

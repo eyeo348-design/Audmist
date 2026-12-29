@@ -9,6 +9,8 @@ data class PlaybackState(
     val status: PlaybackStatus = PlaybackStatus.STOPPED,
     /** Where playback is, or where it would start. */
     val position: Long = 0,
+    /** When [position] was true, on the clock of System.nanoTime. */
+    val reportedAt: Long = 0,
     /** Loudest sample just sent to the output. */
     val peak: Float = 0f,
     val loop: FrameRange? = null,
@@ -170,7 +172,7 @@ class PlaybackController(
     }
 
     private fun publish(next: PlaybackState) {
-        state = next
-        onChange(next)
+        state = next.copy(reportedAt = System.nanoTime())
+        onChange(state)
     }
 }
