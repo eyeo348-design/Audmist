@@ -62,8 +62,8 @@ internal object MediaCodecDecoder {
                 extractor.release()
             }
             if (!temp.renameTo(destination)) throw IOException("Could not rename ${temp.name}")
-            val codecNanos = System.nanoTime() - started - readNanos - writeNanos
-            val timings = DecodeTimings(readNanos / 1_000_000, codecNanos / 1_000_000, writeNanos / 1_000_000)
+            val totalNanos = System.nanoTime() - started
+            val timings = DecodeTimings(readNanos / 1_000_000, writeNanos / 1_000_000, totalNanos / 1_000_000)
             Outcome.Success(Decoded(declaredUs, timings))
         } catch (e: CancellationException) {
             throw e
@@ -91,7 +91,6 @@ internal object MediaCodecDecoder {
         isCancelled: () -> Boolean,
         onProgress: (Float) -> Unit,
     ): Triple<Long, Long, Long> { // declared length, time reading, time writing
-        var readNanos = 0L
         var writeNanos = 0L
         val mime = format.getString(MediaFormat.KEY_MIME) ?: unsupported()
         val duration = if (format.containsKey(MediaFormat.KEY_DURATION)) {
@@ -106,11 +105,18 @@ internal object MediaCodecDecoder {
         } catch (e: Exception) {
             unsupported(e)
         }
+        var reader: SampleReader? = null
         try {
             // Not playing in real time: let the codec run as fast as it can
             format.setInteger(MediaFormat.KEY_PRIORITY, 1)
             codec.configure(format, null, null, 0)
             codec.start()
+            val maxSampleSize = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+            } else {
+                0
+            }
+            val samples = SampleReader(extractor, maxSampleSize).also { reader = it }
             FileOutputStream(output).channel.use { channel ->
                 var writer: PcmWavWriter? = null
                 var layout: Triple<Int, Int, Boolean>? = null // rate, channels, float
@@ -128,19 +134,23 @@ internal object MediaCodecDecoder {
                     var worked = false
 
                     while (!inputDone) {
+                        val sample = samples.peek() ?: break
+                        sample.error?.let { throw it }
                         val index = codec.dequeueInputBuffer(0)
                         if (index < 0) break
-                        val buffer = codec.getInputBuffer(index) ?: error("No input buffer")
-                        val readStarted = System.nanoTime()
-                        val size = extractor.readSampleData(buffer, 0)
-                        if (size < 0) {
+                        if (sample.size < 0) {
                             codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
-                            extractor.advance()
+                            val buffer = codec.getInputBuffer(index) ?: error("No input buffer")
+                            sample.data.position(0)
+                            sample.data.limit(sample.size)
+                            buffer.clear()
+                            buffer.put(sample.data)
+                            codec.queueInputBuffer(index, 0, sample.size, sample.timeUs, 0)
                         }
-                        readNanos += System.nanoTime() - readStarted
+                        sample.data.clear()
+                        samples.recycle(sample)
                         worked = true
                     }
 
@@ -192,9 +202,11 @@ internal object MediaCodecDecoder {
                 writeNanos += System.nanoTime() - finishStarted
             }
         } finally {
+            // Stopped first: the extractor is released after this returns
+            reader?.close()
             codec.release()
         }
-        return Triple(duration, readNanos, writeNanos)
+        return Triple(duration, reader?.readNanos ?: 0L, writeNanos)
     }
 
     /** Fails at once, not after minutes of decoding, when the result cannot fit. */

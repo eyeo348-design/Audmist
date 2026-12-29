@@ -149,7 +149,7 @@ class DecodeTest(private val activity: Activity) {
         val timings = audio.timings ?: return "قراءة مباشرة: $took ث"
         val speed = if (took > 0) (seconds / took * 10).toInt() / 10.0 else 0.0
         return "فك ترميز: $took ث (أسرع من التشغيل $speed مرة)\n" +
-            "قراءة ${timings.readMillis / 1000.0} ث، فاكك ${timings.codecMillis / 1000.0} ث، " +
+            "القراءة (مع الفك في نفس الوقت) ${timings.readMillis / 1000.0} ث، " +
             "كتابة ${timings.writeMillis / 1000.0} ث"
     }
 
