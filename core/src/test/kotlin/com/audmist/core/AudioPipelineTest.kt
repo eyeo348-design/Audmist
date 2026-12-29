@@ -53,8 +53,9 @@ class AudioPipelineTest {
 
     @Test
     fun resamplingThereAndBackReturnsTheSameAudio() {
-        val original = sine(44100, 440.0, 8000, 0.4)
-        val extra = sine(44100, 7000.0, 8000, 0.3)
+        // 8820 frames convert to a whole number at both rates, so none is added
+        val original = sine(44100, 440.0, 8820, 0.4)
+        val extra = sine(44100, 7000.0, 8820, 0.3)
         for (i in original.indices) original[i] += extra[i]
 
         val back = mono(44100, original).resampledTo(48000).resampledTo(44100).readChannel()
