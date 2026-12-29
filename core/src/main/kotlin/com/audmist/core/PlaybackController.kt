@@ -1,0 +1,165 @@
+package com.audmist.core
+
+import java.io.Closeable
+import java.util.concurrent.Executors
+
+enum class PlaybackStatus { STOPPED, PLAYING, PAUSED }
+
+data class PlaybackState(
+    val status: PlaybackStatus = PlaybackStatus.STOPPED,
+    /** Where playback is, or where it would start. */
+    val position: Long = 0,
+    /** Loudest sample just sent to the output. */
+    val peak: Float = 0f,
+    val loop: FrameRange? = null,
+    /** Why it stopped, when something went wrong. */
+    val error: AppError? = null,
+)
+
+/**
+ * The transport of one sound: play, pause, stop, seek and loop. It owns the
+ * source and reads it from its own thread, one playback after another.
+ *
+ * Like a tape in Audacity, stopping goes back to where playing started, so the
+ * same spot can be heard again. Call from any thread. [onChange] comes from any
+ * thread too and must only pass the state on, without blocking.
+ */
+class PlaybackController(
+    private val source: AudioSource,
+    private val openOutput: (AudioFormat) -> Outcome<AudioOutput>,
+    private val onChange: (PlaybackState) -> Unit = {},
+) : Closeable {
+    private class Session(val from: Long) {
+        @Volatile var stopped = false
+        var output: AudioOutput? = null // guarded by the controller
+    }
+
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "playback") }
+    private var session: Session? = null
+    private var anchor = 0L
+    private var closed = false
+
+    var state = PlaybackState()
+        @Synchronized get
+        private set
+
+    @Synchronized
+    fun play() {
+        if (closed || state.status == PlaybackStatus.PLAYING) return
+        val current = session
+        if (current != null) {
+            current.output?.resume()
+            publish(state.copy(status = PlaybackStatus.PLAYING))
+            return
+        }
+        val loop = state.loop
+        var from = state.position
+        if (loop != null && from !in loop) from = loop.start
+        if (from >= source.totalFrames) from = 0
+        anchor = from
+        start(from)
+    }
+
+    @Synchronized
+    fun pause() {
+        if (state.status != PlaybackStatus.PLAYING) return
+        session?.output?.pause()
+        publish(state.copy(status = PlaybackStatus.PAUSED, peak = 0f))
+    }
+
+    @Synchronized
+    fun stop() {
+        end()
+        publish(state.copy(status = PlaybackStatus.STOPPED, position = anchor, peak = 0f))
+    }
+
+    /** Playing carries on from the new place; paused or stopped just moves there. */
+    @Synchronized
+    fun seek(frame: Long) {
+        if (closed) return
+        val target = frame.coerceIn(0, source.totalFrames)
+        anchor = target
+        val wasPlaying = state.status == PlaybackStatus.PLAYING
+        end()
+        if (wasPlaying) start(target) else publish(state.copy(position = target))
+    }
+
+    /** Null plays straight through. */
+    @Synchronized
+    fun setLoop(range: FrameRange?) {
+        if (closed) return
+        val loop = range?.clampedTo(source.totalFrames)?.takeUnless { it.isEmpty }
+        val status = state.status
+        end()
+        publish(state.copy(loop = loop))
+        // The running playback was built around the old loop
+        if (status == PlaybackStatus.PLAYING) start(state.position)
+    }
+
+    @Synchronized
+    override fun close() {
+        if (closed) return
+        end()
+        closed = true
+        // After the last playback has let go of it
+        worker.execute { source.close() }
+        worker.shutdown()
+    }
+
+    private fun end() {
+        val current = session ?: return
+        current.stopped = true
+        current.output?.stop()
+        session = null
+    }
+
+    private fun start(from: Long) {
+        val current = Session(from)
+        session = current
+        val loop = state.loop
+        publish(state.copy(status = PlaybackStatus.PLAYING, position = from, error = null))
+        worker.execute { run(current, loop) }
+    }
+
+    private fun run(current: Session, loop: FrameRange?) {
+        if (current.stopped) return
+        val result = outcomeOf { openOutput(source.format) }.flatMap { it }.flatMap { output ->
+            output.use {
+                attach(current, it)
+                outcomeOf {
+                    play(source, it, current.from, loop, { current.stopped }) { position, peak ->
+                        progress(current, position, peak)
+                    }
+                }.flatMap { played -> played }
+            }
+        }
+        finished(current, (result as? Outcome.Failure)?.error)
+    }
+
+    @Synchronized
+    private fun attach(current: Session, output: AudioOutput) {
+        current.output = output
+        if (current.stopped) output.stop() else if (state.status == PlaybackStatus.PAUSED) output.pause()
+    }
+
+    @Synchronized
+    private fun progress(current: Session, position: Long, peak: Float) {
+        // A replaced playback must not move the new one
+        if (session !== current || state.status != PlaybackStatus.PLAYING) return
+        publish(state.copy(position = position, peak = peak))
+    }
+
+    @Synchronized
+    private fun finished(current: Session, error: AppError?) {
+        // The output is closed by now: forget it before anyone resumes it
+        current.output = null
+        if (session !== current) return
+        session = null
+        publish(state.copy(status = PlaybackStatus.STOPPED, position = anchor, peak = 0f, error = error))
+    }
+
+    private fun publish(next: PlaybackState) {
+        state = next
+        onChange(next)
+    }
+}

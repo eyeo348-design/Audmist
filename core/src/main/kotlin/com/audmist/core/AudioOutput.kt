@@ -30,26 +30,47 @@ interface AudioOutput : Closeable {
 private const val BLOCK = 2048
 
 /**
- * Plays [source] from [from] until its end or until [isStopped]. [onProgress]
- * gets the position being heard and the loudest sample of the block just sent,
- * for a level meter. Blocks the whole time: run it on its own thread.
+ * Plays [source] from [from] until its end or until [isStopped]. With a [loop]
+ * it goes round that stretch without a gap until stopped, unless [from] is
+ * already past it. [onProgress] gets the position being heard and the loudest
+ * sample of the block just sent, for a level meter. Blocks the whole time: run
+ * it on its own thread.
  */
 fun play(
     source: AudioSource,
     output: AudioOutput,
     from: Long = 0,
+    loop: FrameRange? = null,
     isStopped: () -> Boolean = { false },
     onProgress: (position: Long, peak: Float) -> Unit = { _, _ -> },
 ): Outcome<Unit> {
-    val block = AudioBuffer(source.format, BLOCK)
-    var next = from.coerceIn(0, source.totalFrames)
-    val start = next
-    fun heard() = (start + output.playedFrames).coerceAtMost(source.totalFrames)
+    val total = source.totalFrames
+    val start = from.coerceIn(0, total)
+    val around = loop?.clampedTo(total)?.takeUnless { it.isEmpty || start >= it.end }
+    val end = around?.end ?: total
 
-    while (next < source.totalFrames && !isStopped()) {
+    fun heard(): Long {
+        val played = output.playedFrames
+        val first = end - start
+        return if (around == null) {
+            (start + played).coerceAtMost(total)
+        } else if (played < first) {
+            start + played
+        } else {
+            around.start + (played - first) % around.length
+        }
+    }
+
+    val block = AudioBuffer(source.format, BLOCK)
+    var next = start
+    while (!isStopped()) {
+        if (next >= end) {
+            next = around?.start ?: break
+        }
         val read = source.read(next, block)
         if (read is Outcome.Failure) return read
         if (block.frames == 0) return Outcome.Failure(AppError.CorruptedData())
+        block.frames = minOf(block.frames.toLong(), end - next).toInt()
         next += block.frames
 
         val written = output.write(block)

@@ -43,9 +43,18 @@ class MainActivity : Activity() {
         playTest?.onResult(requestCode, resultCode, data)
     }
 
+    override fun onStart() {
+        super.onStart()
+        playTest?.onStart()
+    }
+
     override fun onStop() {
         super.onStop()
-        // Playing in the background comes with its own service later
-        playTest?.stop()
+        playTest?.onStop()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        playTest?.close()
     }
 }

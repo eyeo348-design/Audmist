@@ -1,23 +1,31 @@
 package com.audmist.app
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.net.Uri
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.TextView
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
 import com.audmist.core.AppLog
-import com.audmist.core.AudioOutput
+import com.audmist.core.AudioSource
+import com.audmist.core.FrameRange
+import com.audmist.core.PlaybackController
+import com.audmist.core.PlaybackState
+import com.audmist.core.PlaybackStatus
 import com.audmist.core.Samples
 import com.audmist.core.Timebase
 import com.audmist.core.flatMap
 import com.audmist.core.fold
 import com.audmist.core.outcomeOf
-import com.audmist.core.play
 import com.audmist.ui.userMessage
 import java.io.File
 import kotlin.concurrent.thread
@@ -28,32 +36,17 @@ private const val METER_FLOOR_DB = -48f
 
 /** Temporary tool for debug builds: plays a picked file. */
 class PlayTest(private val activity: Activity) {
-    /** One playback, so that stopping one never touches the next. */
-    private class Session {
-        @Volatile var stopped = false
-        @Volatile var paused = false
-        var output: AudioOutput? = null // guarded by the session
+    private var controller: PlaybackController? = null
+    private var total = 0L
+    private var timebase = Timebase()
+    private var opening: Opening? = null
+    private var visible = false
+    private var dragging = false
 
-        @Synchronized
-        fun stop() {
-            stopped = true
-            output?.stop()
-        }
-
-        @Synchronized
-        fun setPause(value: Boolean) {
-            paused = value
-            if (value) output?.pause() else output?.resume()
-        }
-
-        @Synchronized
-        fun attach(value: AudioOutput) {
-            output = value
-            if (stopped) value.stop() else if (paused) value.pause()
-        }
+    /** The preparing of one file, so that a newer pick can cancel it. */
+    private class Opening {
+        @Volatile var cancelled = false
     }
-
-    private var session: Session? = null
 
     val button = Button(activity).apply {
         text = "تشغيل ملف"
@@ -68,99 +61,146 @@ class PlayTest(private val activity: Activity) {
 
     private val time = TextView(activity).apply { setPadding(24, 8, 24, 8) }
     private val meter = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-    private val pauseButton = Button(activity).apply {
+    private val seek = SeekBar(activity).apply {
+        max = 1000
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                if (fromUser) time.text = clock(total * value / bar.max)
+            }
+
+            override fun onStartTrackingTouch(bar: SeekBar) {
+                dragging = true
+            }
+
+            // One seek when the finger lifts, not one for every pixel
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                dragging = false
+                controller?.seek(total * bar.progress / bar.max)
+            }
+        })
+    }
+    private val playButton = Button(activity).apply {
         setOnClickListener {
-            val current = session ?: return@setOnClickListener
-            current.setPause(!current.paused)
-            text = if (current.paused) "استئناف" else "إيقاف مؤقت"
+            val current = controller ?: return@setOnClickListener
+            if (current.state.status == PlaybackStatus.PLAYING) current.pause() else current.play()
         }
     }
     private val stopButton = Button(activity).apply {
         text = "إيقاف"
-        setOnClickListener { stop() }
+        setOnClickListener { controller?.stop() }
+    }
+    private val loopButton = Button(activity).apply {
+        setOnClickListener {
+            val current = controller ?: return@setOnClickListener
+            current.setLoop(if (current.state.loop == null) FrameRange(0, total) else null)
+        }
+    }
+
+    private val controls = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(seek)
+        addView(meter)
+        addView(LinearLayout(activity).apply {
+            val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(playButton, third)
+            addView(stopButton, third)
+            addView(loopButton, third)
+        })
     }
 
     val panel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
         addView(time)
-        addView(meter)
-        addView(LinearLayout(activity).apply {
-            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            addView(pauseButton, half)
-            addView(stopButton, half)
-        })
+        addView(controls)
     }
 
-    fun stop() {
-        session?.stop()
+    /** Headphones pulled out: pause rather than surprise everyone from the speaker. */
+    private val unplugged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            controller?.pause()
+        }
+    }
+
+    fun onStart() {
+        visible = true
+        activity.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+    }
+
+    /** Playing in the background comes with its own service later. */
+    fun onStop() {
+        visible = false
+        controller?.pause()
+        activity.unregisterReceiver(unplugged)
+    }
+
+    fun close() {
+        opening?.cancelled = true
+        controller?.close()
+        controller = null
     }
 
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data ?: return
         if (requestCode != PICK_FOR_PLAY || resultCode != Activity.RESULT_OK) return
-        stop()
-        val current = Session().also { session = it }
-        pauseButton.text = "إيقاف مؤقت"
+        close()
+        val current = Opening().also { opening = it }
         panel.visibility = View.VISIBLE
-        panel.keepScreenOn = true
+        controls.visibility = View.GONE
         time.text = "جاري التجهيز..."
-        meter.progress = 0
-        thread(name = "playback") {
-            val message = try {
-                playFile(uri, current)
-            } catch (e: CancellationException) {
-                null
-            }
-            activity.runOnUiThread {
-                // A newer playback owns the screen
-                if (session !== current) return@runOnUiThread
-                panel.keepScreenOn = false
-                meter.progress = 0
-                if (message == null) panel.visibility = View.GONE else time.text = message
-            }
-        }
+        thread(name = "open-for-play") { open(uri, current) }
     }
 
-    /** Returns what to leave on screen, or null to hide the player. */
-    private fun playFile(uri: Uri, current: Session): String? {
-        // Its own file: an older playback may still be closing
+    private fun open(uri: Uri, current: Opening) {
         val wav = File.createTempFile("play", ".wav", activity.cacheDir)
-        return try {
+        val result = try {
             outcomeOf { activity.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open file") }
-                .flatMap { file -> file.use { openAudio(it, wav, { current.stopped }) } }
-                .flatMap { audio ->
-                    audio.source.use { source ->
-                        openAudioOutput(source.format).flatMap { output ->
-                            output.use {
-                                current.attach(it)
-                                val timebase = Timebase(source.format.sampleRate)
-                                val total = timebase.format(source.totalFrames)
-                                play(source, it, isStopped = { current.stopped }) { position, peak ->
-                                    show(current, "${timebase.format(position)} / $total", peak)
-                                }
-                            }
-                        }
-                    }
-                }
-                .fold(
-                    onSuccess = { null },
-                    onFailure = {
-                        AppLog.e("PlayTest", "Playback failed", it.cause)
-                        it.userMessage()
-                    },
-                )
+                .flatMap { file -> file.use { openAudio(it, wav, { current.cancelled }) } }
+        } catch (e: CancellationException) {
+            return
         } finally {
+            // An open file stays readable, and nothing is left behind in the cache
             wav.delete()
         }
+        activity.runOnUiThread {
+            result.fold(
+                onSuccess = { audio ->
+                    if (current.cancelled) audio.source.close() else load(audio.source)
+                },
+                onFailure = { if (!current.cancelled) time.text = it.userMessage() },
+            )
+        }
     }
 
-    private fun show(current: Session, position: String, peak: Float) {
-        val decibels = Samples.toDecibels(peak).coerceIn(METER_FLOOR_DB, 0f)
-        activity.runOnUiThread {
-            if (session !== current || current.stopped) return@runOnUiThread
-            time.text = position
-            meter.progress = ((1 - decibels / METER_FLOOR_DB) * 100).toInt()
+    private fun load(source: AudioSource) {
+        total = source.totalFrames
+        timebase = Timebase(source.format.sampleRate)
+        controls.visibility = View.VISIBLE
+        lateinit var created: PlaybackController
+        created = PlaybackController(source, ::openAudioOutput) { state ->
+            activity.runOnUiThread { if (controller === created) show(state) }
         }
+        controller = created
+        show(created.state)
+        if (visible) created.play()
+    }
+
+    private fun clock(position: Long) = "${timebase.format(position)} / ${timebase.format(total)}"
+
+    private fun show(state: PlaybackState) {
+        val playing = state.status == PlaybackStatus.PLAYING
+        playButton.text = if (playing) "إيقاف مؤقت" else "تشغيل"
+        loopButton.text = if (state.loop == null) "تكرار: لا" else "تكرار: نعم"
+        panel.keepScreenOn = playing
+        val decibels = Samples.toDecibels(state.peak).coerceIn(METER_FLOOR_DB, 0f)
+        meter.progress = ((1 - decibels / METER_FLOOR_DB) * 100).toInt()
+        state.error?.let {
+            AppLog.e("PlayTest", "Playback failed", it.cause)
+            time.text = it.userMessage()
+            return
+        }
+        if (dragging) return
+        time.text = clock(state.position)
+        seek.progress = if (total > 0) (state.position * seek.max / total).toInt() else 0
     }
 }
