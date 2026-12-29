@@ -12,13 +12,16 @@ package com.audmist.core
  * edit that would create one fails and changes nothing.
  */
 
+private val MEDIA_FILE = Regex("media/[^/\\\\]+")
+
 const val MIN_GAIN_DB = -60f
 const val MAX_GAIN_DB = 12f
 
 /** An original file, only ever read. */
 data class Source(
     val id: Long,
-    val uri: String,
+    /** Where it is inside the project folder, like "media/1.mp3". */
+    val file: String,
     val name: String,
     val sampleRate: Int,
     val channels: Int,
@@ -28,6 +31,8 @@ data class Source(
     init {
         AudioFormat(sampleRate, channels) // rejects unsupported values
         require(frames >= 0) { "Negative length" }
+        // A shared project must not be able to point outside its own folder
+        require(MEDIA_FILE.matches(file) && file != "media/..") { "Bad media path: $file" }
     }
 
     fun lengthAt(projectRate: Int): Long = Timebase(sampleRate).lengthIn(Timebase(projectRate), frames)
@@ -126,8 +131,8 @@ data class Project(
     fun source(id: Long): Source? = sources.firstOrNull { it.id == id }
     fun track(id: Long): Track? = tracks.firstOrNull { it.id == id }
 
-    fun addSource(uri: String, name: String, sampleRate: Int, channels: Int, frames: Long): Project =
-        copy(sources = sources + Source(nextId, uri, name, sampleRate, channels, frames), nextId = nextId + 1)
+    fun addSource(file: String, name: String, sampleRate: Int, channels: Int, frames: Long): Project =
+        copy(sources = sources + Source(nextId, file, name, sampleRate, channels, frames), nextId = nextId + 1)
 
     fun addTrack(name: String): Project =
         copy(tracks = tracks + Track(nextId, name, color = tracks.size), nextId = nextId + 1)

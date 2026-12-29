@@ -9,7 +9,7 @@ import org.junit.Test
 class ProjectTest {
     // Ids: source 1, track 2. One second of 44100 audio is 48000 project frames
     private val empty = Project("test")
-        .addSource("content://song", "song", 44100, 2, 44100)
+        .addSource("media/1.mp3", "song", 44100, 2, 44100)
         .addTrack("voice")
 
     @Test

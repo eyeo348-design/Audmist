@@ -8,7 +8,7 @@ import org.junit.Test
 class EditsTest {
     // Ids: source 1, track 2, clip 3 holding the whole 1000 frames from the start
     private val project = Project("test")
-        .addSource("content://a", "a", PROJECT_SAMPLE_RATE, 1, 1000)
+        .addSource("media/1.wav", "a", PROJECT_SAMPLE_RATE, 1, 1000)
         .addTrack("one")
         .addClip(2, 1, 0)
     private val all = setOf(2L)
