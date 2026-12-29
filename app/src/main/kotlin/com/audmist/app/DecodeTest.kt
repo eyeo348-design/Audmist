@@ -12,6 +12,7 @@ import com.audmist.core.AudioBuffer
 import com.audmist.core.AudioSource
 import com.audmist.core.Outcome
 import com.audmist.core.PROJECT_SAMPLE_RATE
+import com.audmist.core.Timebase
 import com.audmist.core.AppLog
 import com.audmist.core.fold
 import com.audmist.core.outcomeOf
@@ -86,10 +87,10 @@ class DecodeTest(private val activity: Activity) {
                 onSuccess = { audio ->
                     val how = if (audio.wasDecoded) "فك ترميز" else "قراءة مباشرة"
                     audio.source.use {
-                        val seconds = it.format.framesToMillis(it.totalFrames) / 1000.0
+                        val length = Timebase(it.format.sampleRate).format(it.totalFrames)
                         val took = (System.currentTimeMillis() - started) / 1000.0
                         "${it.format.sampleRate} Hz، قنوات: ${it.format.channels}\n" +
-                            "المدة: $seconds ث\n$how: $took ث\n" +
+                            "المدة: $length (${it.totalFrames} عينة)\n$how: $took ث\n" +
                             timeResampling(it) + "\n" + timePeaks(it)
                     }
                 },
