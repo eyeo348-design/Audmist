@@ -1,0 +1,15 @@
+package com.audmist.ui
+
+import com.audmist.core.AppError
+
+/** What to tell the user, and what they can do about it. */
+fun AppError.userMessage(): String = when (this) {
+    is AppError.FileNotFound -> "الملف مش موجود. ممكن يكون اتمسح أو اتنقل."
+    is AppError.PermissionDenied -> "مفيش إذن لقراءة الملف. اختاره تاني."
+    is AppError.UnsupportedFormat ->
+        "الملف ده مش مدعوم: صيغة غير معروفة، أو مفيهوش صوت، أو فيه أكتر من قناتين."
+    is AppError.CorruptedData -> "الملف تالف أو ناقص. جرّب تنزّله أو تنقله من جديد."
+    is AppError.NoSpaceLeft -> "مساحة التخزين مش كفاية. فضّي مساحة وحاول تاني."
+    is AppError.Io -> "حصلت مشكلة في قراءة الملف أو كتابته. حاول تاني."
+    is AppError.Unexpected -> "حصل خطأ غير متوقع. التفاصيل في شاشة LOG."
+}

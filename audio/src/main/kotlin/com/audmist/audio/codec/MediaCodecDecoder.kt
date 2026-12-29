@@ -36,7 +36,8 @@ internal object MediaCodecDecoder {
             try {
                 try {
                     extractor.setDataSource(input)
-                } catch (e: IOException) {
+                } catch (e: Exception) {
+                    // Damaged files make this throw all sorts of things
                     unsupported(e)
                 }
                 val track = (0 until extractor.trackCount).firstOrNull {
@@ -62,6 +63,8 @@ internal object MediaCodecDecoder {
     private fun Exception.asDecodeError(): AppError = when {
         this is DecodeException -> error
         this is MediaCodec.CodecException -> AppError.CorruptedData(this)
+        // How Android's extractor and codecs react to broken data
+        this is IllegalStateException || this is IllegalArgumentException -> AppError.CorruptedData(this)
         this is IOException && message?.contains("ENOSPC") == true -> AppError.NoSpaceLeft(this)
         else -> toAppError()
     }
@@ -80,6 +83,7 @@ internal object MediaCodecDecoder {
             0L
         }
         AppLog.i("Decoder", "Decoding $mime")
+        checkSpace(format, duration, output)
         val codec = try {
             MediaCodec.createDecoderByType(mime)
         } catch (e: Exception) {
@@ -167,6 +171,18 @@ internal object MediaCodecDecoder {
         } finally {
             codec.release()
         }
+    }
+
+    /** Fails at once, not after minutes of decoding, when the result cannot fit. */
+    private fun checkSpace(format: MediaFormat, durationUs: Long, output: File) {
+        if (durationUs <= 0 || !format.containsKey(MediaFormat.KEY_SAMPLE_RATE) ||
+            !format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+        ) return
+        val frames = durationUs / 1_000_000.0 * format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        // 16-bit, which is what decoders produce unless asked otherwise
+        val needed = (frames * format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) * 2).toLong()
+        val folder = output.absoluteFile.parentFile ?: return
+        if (folder.usableSpace < needed) throw DecodeException(AppError.NoSpaceLeft())
     }
 
     private fun layoutOf(format: MediaFormat): Triple<Int, Int, Boolean> {

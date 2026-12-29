@@ -15,6 +15,7 @@ import com.audmist.core.PROJECT_SAMPLE_RATE
 import com.audmist.core.Timebase
 import com.audmist.core.AppLog
 import com.audmist.core.fold
+import com.audmist.ui.userMessage
 import com.audmist.core.outcomeOf
 import com.audmist.core.flatMap
 import java.io.File
@@ -109,7 +110,7 @@ class DecodeTest(private val activity: Activity) {
                             timeResampling(it) + "\n" + timePeaks(it)
                     }
                 },
-                onFailure = { "فشل: ${it.javaClass.simpleName}" },
+                onFailure = { it.userMessage() },
             )
             .also { wav.delete() }
     }

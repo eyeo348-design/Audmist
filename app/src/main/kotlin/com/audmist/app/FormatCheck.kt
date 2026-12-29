@@ -3,6 +3,7 @@ package com.audmist.app
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import com.audmist.audio.openAudio
+import com.audmist.core.AppError
 import com.audmist.core.AppLog
 import com.audmist.core.AudioBuffer
 import com.audmist.core.AudioSource
@@ -15,6 +16,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 private const val FOLDER = "formats"
+private const val BROKEN = "broken"
 private const val TONE_HERTZ = 1000
 private const val TONE_LEVEL = 0.354f // loudness of a half-scale sine
 
@@ -33,9 +35,42 @@ fun checkAllFormats(context: Context): String {
         AppLog.i("FormatCheck", "$name: ${problem ?: "OK"}")
         problem?.let { "$name: $it" }
     }
+    val broken = context.assets.list(BROKEN).orEmpty().sorted()
+    val accepted = broken.mapNotNull { name ->
+        val outcome = outcomeOf { openBroken(context, name) }
+        val problem = if (outcome is Outcome.Success) outcome.value else "خطأ غير متوقع"
+        AppLog.i("FormatCheck", "broken $name: ${problem ?: "refused as expected"}")
+        problem?.let { "$name: $it" }
+    }
     val took = (System.currentTimeMillis() - started) / 1000.0
-    val summary = "نجح ${names.size - failures.size} من ${names.size} في $took ث"
-    return (listOf(summary) + failures).joinToString("\n")
+    val summary = "نجح ${names.size - failures.size} من ${names.size}\n" +
+        "التالف اترفض صح: ${broken.size - accepted.size} من ${broken.size}\n" +
+        "الزمن: $took ث"
+    return (listOf(summary) + failures + accepted).joinToString("\n")
+}
+
+/** A damaged or unsupported file must be refused with a clear reason. Null when it was. */
+private fun openBroken(context: Context, name: String): String? {
+    val input = File(context.cacheDir, "format-input")
+    val wav = File(context.cacheDir, "format-decoded.wav")
+    try {
+        context.assets.open("$BROKEN/$name").use { from -> input.outputStream().use { from.copyTo(it) } }
+        val opened = ParcelFileDescriptor.open(input, ParcelFileDescriptor.MODE_READ_ONLY)
+            .use { openAudio(it, wav) }
+        return when (opened) {
+            is Outcome.Success -> {
+                opened.value.source.close()
+                "اتفتح رغم إنه تالف"
+            }
+            is Outcome.Failure -> when (opened.error) {
+                is AppError.UnsupportedFormat, is AppError.CorruptedData -> null
+                else -> opened.error.javaClass.simpleName
+            }
+        }
+    } finally {
+        input.delete()
+        wav.delete()
+    }
 }
 
 /** Returns what is wrong with a file, or null when all is well. */
