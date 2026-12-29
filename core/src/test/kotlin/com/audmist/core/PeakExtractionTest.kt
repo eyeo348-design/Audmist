@@ -1,8 +1,5 @@
-package com.audmist.audio
+package com.audmist.core
 
-import com.audmist.core.AudioFormat
-import com.audmist.core.MemoryAudioSource
-import com.audmist.core.Outcome
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

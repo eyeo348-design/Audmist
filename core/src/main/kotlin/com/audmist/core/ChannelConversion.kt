@@ -1,10 +1,5 @@
-package com.audmist.audio
+package com.audmist.core
 
-import com.audmist.core.AppError
-import com.audmist.core.AudioBuffer
-import com.audmist.core.AudioFormat
-import com.audmist.core.AudioSource
-import com.audmist.core.Outcome
 
 /** How a stereo source becomes mono. */
 enum class MonoMix {

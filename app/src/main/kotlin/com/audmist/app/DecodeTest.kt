@@ -5,9 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Button
 import android.widget.TextView
-import com.audmist.audio.extractPeaks
+import com.audmist.core.extractPeaks
 import com.audmist.audio.openAudio
-import com.audmist.audio.resampledTo
+import com.audmist.core.resampledTo
 import com.audmist.core.AudioBuffer
 import com.audmist.core.AudioSource
 import com.audmist.core.Outcome

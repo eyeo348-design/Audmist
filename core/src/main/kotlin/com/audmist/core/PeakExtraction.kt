@@ -1,10 +1,5 @@
-package com.audmist.audio
+package com.audmist.core
 
-import com.audmist.core.AppError
-import com.audmist.core.AudioBuffer
-import com.audmist.core.AudioSource
-import com.audmist.core.Outcome
-import com.audmist.core.PeakData
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val BLOCK = 16_384
