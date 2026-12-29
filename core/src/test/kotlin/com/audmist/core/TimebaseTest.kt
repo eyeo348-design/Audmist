@@ -18,6 +18,18 @@ class TimebaseTest {
     }
 
     @Test
+    fun typedTimesAreShownBackAsTyped() {
+        for (timebase in listOf(cd, project, Timebase(8000))) {
+            for (text in listOf("00:00.001", "00:00.999", "02:03.457", "1:02:03.004")) {
+                assertEquals(text, timebase.format(timebase.parse(text)!!))
+            }
+        }
+        assertEquals(project.framesAt(12.5), project.parse(" 12.5 "))
+        assertEquals(null, project.parse("1:2:3:4"))
+        assertEquals(null, project.parse("abc"))
+    }
+
+    @Test
     fun convertsBetweenRatesExactly() {
         val tenHours = 36_000L * 44100
         assertEquals(36_000L * 48000, cd.positionIn(project, tenHours))

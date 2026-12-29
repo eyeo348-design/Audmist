@@ -58,4 +58,20 @@ class Timebase(val sampleRate: Int = PROJECT_SAMPLE_RATE) {
         val time = "$minutes:$seconds.$rest"
         return if (hours > 0) "$hours:$time" else time
     }
+
+    /**
+     * Reads "12", "12.5", "02:03.456" or "1:02:03.456". Gives the first frame at
+     * or after that time, so that it is shown back as typed. Null if unreadable.
+     */
+    fun parse(text: String): Long? {
+        val match = TIME.matchEntire(text.trim()) ?: return null
+        val (hours, minutes, seconds, fraction) = match.destructured
+        val whole = (hours.toLongOrNull() ?: 0) * 3600 + (minutes.toLongOrNull() ?: 0) * 60 + seconds.toLong()
+        val millis = whole * 1000 + fraction.padEnd(3, '0').toLong()
+        return (millis * sampleRate + 999) / 1000
+    }
+
+    private companion object {
+        val TIME = Regex("""(?:(?:(\d{1,3}):)?(\d{1,3}):)?(\d{1,7})(?:\.(\d{1,3}))?""")
+    }
 }

@@ -29,7 +29,7 @@ class PlaybackController(
     private val openOutput: (AudioFormat) -> Outcome<AudioOutput>,
     private val onChange: (PlaybackState) -> Unit = {},
 ) : Closeable {
-    private class Session(val from: Long) {
+    private class Session(val from: Long, val loop: FrameRange?) {
         @Volatile var stopped = false
         var output: AudioOutput? = null // guarded by the controller
     }
@@ -63,8 +63,14 @@ class PlaybackController(
     @Synchronized
     fun pause() {
         if (state.status != PlaybackStatus.PLAYING) return
-        session?.output?.pause()
-        publish(state.copy(status = PlaybackStatus.PAUSED, peak = 0f))
+        var position = state.position
+        val current = session
+        current?.output?.let {
+            it.pause()
+            // To the sample: the last report is up to a block old
+            position = positionAfter(it.playedFrames, current.from, current.loop, source.totalFrames)
+        }
+        publish(state.copy(status = PlaybackStatus.PAUSED, position = position, peak = 0f))
     }
 
     @Synchronized
@@ -119,20 +125,20 @@ class PlaybackController(
     }
 
     private fun start(from: Long) {
-        val current = Session(from)
-        session = current
         val loop = state.loop
+        val current = Session(from, loop)
+        session = current
         publish(state.copy(status = PlaybackStatus.PLAYING, position = from, error = null))
-        worker.execute { run(current, loop) }
+        worker.execute { run(current) }
     }
 
-    private fun run(current: Session, loop: FrameRange?) {
+    private fun run(current: Session) {
         if (current.stopped) return
         val result = outcomeOf { openOutput(source.format) }.flatMap { it }.flatMap { output ->
             output.use {
                 attach(current, it)
                 outcomeOf {
-                    play(source, it, current.from, loop, { current.stopped }) { position, peak ->
+                    play(source, it, current.from, current.loop, { current.stopped }) { position, peak ->
                         progress(current, position, peak)
                     }
                 }.flatMap { played -> played }

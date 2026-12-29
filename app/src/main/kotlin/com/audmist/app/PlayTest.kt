@@ -1,6 +1,7 @@
 package com.audmist.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -8,7 +9,9 @@ import android.content.IntentFilter
 import android.media.AudioManager
 import android.net.Uri
 import android.view.View
+import android.text.InputType
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
@@ -68,7 +71,10 @@ class PlayTest(private val activity: Activity) {
         }
     }
 
-    private val time = TextView(activity).apply { setPadding(24, 8, 24, 8) }
+    private val time = TextView(activity).apply {
+        setPadding(24, 8, 24, 8)
+        setOnClickListener { askForPosition() }
+    }
     private val meter = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
     private val seek = SeekBar(activity).apply {
         max = 1000
@@ -105,6 +111,37 @@ class PlayTest(private val activity: Activity) {
         }
     }
 
+    /** Type a time or a sample number, like the time box of Audacity. */
+    private fun askForPosition() {
+        val current = controller ?: return
+        val position = current.state.position
+        val timeBefore = timebase.format(position)
+        val timeField = EditText(activity).apply { setText(timeBefore) }
+        val sampleField = EditText(activity).apply {
+            setText(position.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val fields = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+            addView(TextView(activity).apply { text = "الوقت (دقيقة:ثانية.ملي)" })
+            addView(timeField)
+            addView(TextView(activity).apply { text = "أو رقم العينة" })
+            addView(sampleField)
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("اذهب إلى")
+            .setView(fields)
+            .setPositiveButton("اذهب") { _, _ ->
+                // The sample wins when it was edited: it is the exact one
+                val sample = sampleField.text.toString().toLongOrNull()?.takeIf { it != position }
+                val typed = timeField.text.toString().takeIf { it != timeBefore }?.let(timebase::parse)
+                (sample ?: typed)?.let(current::seek)
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun jumpButton(label: String, jump: (PlaybackController) -> Unit) = Button(activity).apply {
         text = label
         setOnClickListener { controller?.let(jump) }
@@ -114,6 +151,15 @@ class PlayTest(private val activity: Activity) {
         orientation = LinearLayout.VERTICAL
         addView(seek)
         addView(meter)
+        // Fine steps, as the arrow keys give on a computer
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val quarter = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(jumpButton("−10ms") { it.skip(-timebase.framesAt(0.01)) }, quarter)
+            addView(jumpButton("−1") { it.skip(-1) }, quarter)
+            addView(jumpButton("+1") { it.skip(1) }, quarter)
+            addView(jumpButton("+10ms") { it.skip(timebase.framesAt(0.01)) }, quarter)
+        })
         // Left to right in every language: these point along the timeline
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -233,7 +279,7 @@ class PlayTest(private val activity: Activity) {
             return
         }
         if (dragging) return
-        time.text = clock(state.position)
+        time.text = "${clock(state.position)}\nعينة ${state.position} — دوس للانتقال"
         seek.progress = if (total > 0) (state.position * seek.max / total).toInt() else 0
     }
 }

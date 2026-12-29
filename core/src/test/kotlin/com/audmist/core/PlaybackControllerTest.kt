@@ -17,7 +17,9 @@ class PlaybackControllerTest {
         val heard = mutableListOf<Float>()
         @Volatile private var stopped = false
         @Volatile var closed = false
-        override val playedFrames get() = heard.size.toLong()
+        /** Frames written but not yet out of the speaker. */
+        @Volatile var latency = 0
+        override val playedFrames get() = (heard.size - latency).coerceAtLeast(0).toLong()
 
         override fun write(buffer: AudioBuffer): Outcome<Unit> {
             while (!stopped) {
@@ -112,6 +114,30 @@ class PlaybackControllerTest {
         assertEquals(0L, controller.state.position)
         controller.skip(50_000)
         assertEquals(10_000L, controller.state.position)
+    }
+
+    @Test
+    fun playbackStartsOnExactlyTheAskedSample() {
+        for ((index, frame) in listOf(1L, 2047L, 2048L, 4999L, 9999L).withIndex()) {
+            controller.seek(frame)
+            controller.play()
+            permits.release(10)
+            await("end") { controller.state.status == PlaybackStatus.STOPPED }
+
+            assertEquals(frame.toFloat(), outputs[index].heard.first(), 0f)
+            assertEquals(10_000 - frame.toInt(), outputs[index].heard.size)
+        }
+    }
+
+    @Test
+    fun pauseReportsTheSampleBeingHeard() {
+        controller.play()
+        step(2048)
+        outputs.single().latency = 301
+
+        controller.pause()
+
+        assertEquals(1747L, controller.state.position)
     }
 
     @Test

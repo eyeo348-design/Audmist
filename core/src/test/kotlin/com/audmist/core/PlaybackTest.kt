@@ -68,6 +68,16 @@ class PlaybackTest {
     }
 
     @Test
+    fun positionFollowsTheLoop() {
+        val loop = FrameRange(100, 300)
+        assertEquals(299L, positionAfter(299, 0, loop, 1000))
+        assertEquals(100L, positionAfter(300, 0, loop, 1000))
+        assertEquals(150L, positionAfter(550, 0, loop, 1000))
+        // Started past the loop: straight on to the end
+        assertEquals(1000L, positionAfter(900, 500, loop, 1000))
+    }
+
+    @Test
     fun errorsAreReturned() {
         val output = FakeOutput().apply { failure = AppError.Io() }
 

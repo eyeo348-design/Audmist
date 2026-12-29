@@ -30,6 +30,16 @@ interface AudioOutput : Closeable {
 private const val BLOCK = 2048
 
 /**
+ * The exact position being heard once [played] frames have left the output, when
+ * playing began at [from]. [loop] is the stretch being repeated, if any.
+ */
+fun positionAfter(played: Long, from: Long, loop: FrameRange?, totalFrames: Long): Long {
+    if (loop == null || loop.isEmpty || from >= loop.end) return (from + played).coerceAtMost(totalFrames)
+    val first = loop.end - from
+    return if (played < first) from + played else loop.start + (played - first) % loop.length
+}
+
+/**
  * Plays [source] from [from] until its end or until [isStopped]. With a [loop]
  * it goes round that stretch without a gap until stopped, unless [from] is
  * already past it. [onProgress] gets the position being heard and the loudest
@@ -49,17 +59,7 @@ fun play(
     val around = loop?.clampedTo(total)?.takeUnless { it.isEmpty || start >= it.end }
     val end = around?.end ?: total
 
-    fun heard(): Long {
-        val played = output.playedFrames
-        val first = end - start
-        return if (around == null) {
-            (start + played).coerceAtMost(total)
-        } else if (played < first) {
-            start + played
-        } else {
-            around.start + (played - first) % around.length
-        }
-    }
+    fun heard() = positionAfter(output.playedFrames, start, around, total)
 
     val block = AudioBuffer(source.format, BLOCK)
     var next = start
