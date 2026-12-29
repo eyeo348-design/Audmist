@@ -22,6 +22,7 @@ class MainActivity : Activity() {
         if (BuildConfig.DEBUG) {
             val test = DecodeTest(this).also { decodeTest = it }
             layout.addView(test.button)
+            layout.addView(test.formatsButton)
             layout.addView(test.result)
         }
         layout.addView(

@@ -37,6 +37,21 @@ class DecodeTest(private val activity: Activity) {
         }
     }
 
+    val formatsButton = Button(activity).apply {
+        text = "اختبار كل الصيغ"
+        setOnClickListener {
+            isEnabled = false
+            result.text = "جاري الاختبار..."
+            thread(name = "format-check") {
+                val message = checkAllFormats(activity.applicationContext)
+                activity.runOnUiThread {
+                    result.text = message
+                    isEnabled = true
+                }
+            }
+        }
+    }
+
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data ?: return
         if (requestCode != PICK_AUDIO || resultCode != Activity.RESULT_OK) return
