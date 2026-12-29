@@ -11,7 +11,7 @@ import java.io.FileDescriptor
  * Decodes a compressed file into [destination] (a WAV in the cache) and opens it.
  * Seeking in the result is sample-accurate. Slow: never call on the UI thread.
  */
-fun decodeToWav(
+internal fun decodeToWav(
     input: FileDescriptor,
     destination: File,
     isCancelled: () -> Boolean = { false },

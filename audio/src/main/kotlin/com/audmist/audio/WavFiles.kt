@@ -10,8 +10,8 @@ import java.io.FileInputStream
 import java.nio.channels.FileChannel
 
 /** Opens a WAV file. Close the returned source when done. */
-fun openWav(file: File): Outcome<AudioSource> =
+internal fun openWav(file: File): Outcome<AudioSource> =
     outcomeOf { FileInputStream(file).channel }.flatMap { openWav(it) }
 
-/** For files picked through Android's file chooser. Takes ownership of [channel]. */
-fun openWav(channel: FileChannel): Outcome<AudioSource> = WavSource.open(channel)
+/** Takes ownership of [channel]. */
+internal fun openWav(channel: FileChannel): Outcome<AudioSource> = WavSource.open(channel)
