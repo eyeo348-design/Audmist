@@ -96,6 +96,25 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun stoppingTwiceGoesToTheStart() {
+        controller.seek(4000)
+        controller.stop()
+        assertEquals(0L, controller.state.position)
+    }
+
+    @Test
+    fun skippingStaysInsideTheSound() {
+        controller.skip(3000)
+        controller.skip(-1000)
+        assertEquals(2000L, controller.state.position)
+
+        controller.skip(-5000)
+        assertEquals(0L, controller.state.position)
+        controller.skip(50_000)
+        assertEquals(10_000L, controller.state.position)
+    }
+
+    @Test
     fun seekingWhilePlayingCarriesOnFromThere() {
         controller.play()
         step(2048)

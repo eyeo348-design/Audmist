@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import com.audmist.audio.PlaybackFocus
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
 import com.audmist.core.AppLog
@@ -42,6 +43,14 @@ class PlayTest(private val activity: Activity) {
     private var opening: Opening? = null
     private var visible = false
     private var dragging = false
+    private var resumeOnStart = false
+
+    private val focus = PlaybackFocus(
+        activity,
+        pause = { controller?.pause() },
+        // Never start making noise from behind another screen
+        resume = { if (visible) controller?.play() else resumeOnStart = true },
+    )
 
     /** The preparing of one file, so that a newer pick can cancel it. */
     private class Opening {
@@ -96,10 +105,23 @@ class PlayTest(private val activity: Activity) {
         }
     }
 
+    private fun jumpButton(label: String, jump: (PlaybackController) -> Unit) = Button(activity).apply {
+        text = label
+        setOnClickListener { controller?.let(jump) }
+    }
+
     private val controls = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         addView(seek)
         addView(meter)
+        // Left to right in every language: these point along the timeline
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(jumpButton("⏮ البداية") { it.seek(0) }, third)
+            addView(jumpButton("−5 ث") { it.skip(-5L * timebase.sampleRate) }, third)
+            addView(jumpButton("+5 ث") { it.skip(5L * timebase.sampleRate) }, third)
+        })
         addView(LinearLayout(activity).apply {
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(playButton, third)
@@ -125,6 +147,10 @@ class PlayTest(private val activity: Activity) {
     fun onStart() {
         visible = true
         activity.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        if (resumeOnStart) {
+            resumeOnStart = false
+            controller?.play()
+        }
     }
 
     /** Playing in the background comes with its own service later. */
@@ -138,6 +164,8 @@ class PlayTest(private val activity: Activity) {
         opening?.cancelled = true
         controller?.close()
         controller = null
+        resumeOnStart = false
+        focus.release()
     }
 
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -192,6 +220,11 @@ class PlayTest(private val activity: Activity) {
         playButton.text = if (playing) "إيقاف مؤقت" else "تشغيل"
         loopButton.text = if (state.loop == null) "تكرار: لا" else "تكرار: نعم"
         panel.keepScreenOn = playing
+        when (state.status) {
+            PlaybackStatus.PLAYING -> if (!focus.acquire()) controller?.pause()
+            PlaybackStatus.PAUSED -> if (!focus.isInterrupted) focus.release()
+            PlaybackStatus.STOPPED -> focus.release()
+        }
         val decibels = Samples.toDecibels(state.peak).coerceIn(METER_FLOOR_DB, 0f)
         meter.progress = ((1 - decibels / METER_FLOOR_DB) * 100).toInt()
         state.error?.let {

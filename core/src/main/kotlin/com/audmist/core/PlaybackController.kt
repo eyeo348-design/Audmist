@@ -21,7 +21,7 @@ data class PlaybackState(
  * source and reads it from its own thread, one playback after another.
  *
  * Like a tape in Audacity, stopping goes back to where playing started, so the
- * same spot can be heard again. Call from any thread. [onChange] comes from any
+ * same spot can be heard again. Stopping once more goes to the very start. Call from any thread. [onChange] comes from any
  * thread too and must only pass the state on, without blocking.
  */
 class PlaybackController(
@@ -69,9 +69,14 @@ class PlaybackController(
 
     @Synchronized
     fun stop() {
+        if (state.status == PlaybackStatus.STOPPED) anchor = 0
         end()
         publish(state.copy(status = PlaybackStatus.STOPPED, position = anchor, peak = 0f))
     }
+
+    /** Forwards, or backwards when negative. */
+    @Synchronized
+    fun skip(frames: Long) = seek(state.position + frames)
 
     /** Playing carries on from the new place; paused or stopped just moves there. */
     @Synchronized
