@@ -400,6 +400,8 @@ class PlayTest(private val activity: Activity) {
         })
     }
 
+    private val preparing = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
+
     val panel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
@@ -566,7 +568,6 @@ class PlayTest(private val activity: Activity) {
     }
 
     private var loadedSource: AudioSource? = null
-    private val preparing = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
 
     /** The decoding ended: the estimated length gives way to the real one. */
     private fun completeLength() {
