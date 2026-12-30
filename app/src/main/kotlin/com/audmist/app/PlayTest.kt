@@ -28,6 +28,9 @@ import com.audmist.core.AppLog
 import com.audmist.core.AudioSource
 import com.audmist.core.ClickSource
 import com.audmist.core.FrameRange
+import com.audmist.core.Selection
+import com.audmist.core.SelectionModel
+import com.audmist.core.nearestZeroCrossing
 import com.audmist.core.PeakData
 import com.audmist.core.PeakCache
 import com.audmist.core.SharedSource
@@ -40,11 +43,9 @@ import com.audmist.core.PlaybackStatus
 import com.audmist.core.Playhead
 import com.audmist.core.Samples
 import com.audmist.core.Timebase
-import com.audmist.core.endingAt
 import com.audmist.core.flatMap
 import com.audmist.core.fold
 import com.audmist.core.outcomeOf
-import com.audmist.core.startingAt
 import com.audmist.ui.TimelineView
 import com.audmist.ui.userMessage
 import java.io.File
@@ -63,10 +64,7 @@ class PlayTest(private val activity: Activity) {
     private val timeline: TimelineView = TimelineView(
         activity,
         onSeek = { controller?.seek(it) },
-        onSelect = {
-            selection = it
-            applyLoop()
-        },
+        onSelect = { selections.set(Selection(it)) },
     )
     private var total = 0L
     private var timebase = Timebase()
@@ -76,7 +74,10 @@ class PlayTest(private val activity: Activity) {
     private var playhead: Playhead? = null
     private var ticking = false
     private var checkingSync = false
-    private var selection: FrameRange? = null
+    private val selections = SelectionModel { applyLoop() }
+
+    /** The selected stretch, null when there is none. */
+    private val selection: FrameRange? get() = selections.current.range.takeUnless { it.isEmpty }
     private var looping = false
 
     private val preferences by lazy { activity.getSharedPreferences("playback", Context.MODE_PRIVATE) }
@@ -208,15 +209,32 @@ class PlayTest(private val activity: Activity) {
     private val selectionLabel = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
 
     /** Moves one edge of the selection to where the sound is now. */
-    private fun mark(edge: (position: Long) -> FrameRange) {
+    private fun mark(edge: (position: Long) -> Selection) {
         val current = controller ?: return
         // Where the line is drawn: what the user saw when tapping
         val position = playhead?.frameAt(System.nanoTime()) ?: current.state.position
         val range = edge(position)
         // Shorter than this is a buzz, not a loop
-        if (range.length < timebase.sampleRate / 100) return
-        selection = range
-        applyLoop()
+        if (range.range.length < timebase.sampleRate / 100) return
+        selections.set(range)
+    }
+
+    /** Moves both edges to where the wave crosses zero, so nothing clicks. */
+    private fun snapToZero() {
+        val source = loadedSource ?: return
+        val from = selections.current
+        if (from.isEmpty) return
+        val reach = source.format.sampleRate / 100
+        thread(name = "zero-crossing") {
+            val start = source.nearestZeroCrossing(from.range.start, reach)
+            val end = source.nearestZeroCrossing(from.range.end, reach)
+            activity.runOnUiThread {
+                // Only if nothing else was picked while reading
+                if (loadedSource !== source || selections.current != from || start >= end) return@runOnUiThread
+                selections.set(from.copy(range = FrameRange(start, end)))
+                Toast.makeText(activity, "الحواف اتظبطت", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     /** Repeats the selection, or the whole sound when nothing is selected. */
@@ -394,18 +412,35 @@ class PlayTest(private val activity: Activity) {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(Button(activity).apply {
+                text = "تحديد الكل"
+                setOnClickListener { if (controller != null) selections.set(selections.current.all(total)) }
+            }, third)
+            addView(Button(activity).apply {
+                text = "السابق"
+                setOnClickListener {
+                    if (!selections.restore()) Toast.makeText(activity, "مفيش تحديد قبله", Toast.LENGTH_SHORT).show()
+                }
+            }, third)
+            addView(Button(activity).apply {
+                text = "عند الصفر"
+                setOnClickListener { snapToZero() }
+            }, third)
+        })
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
                 text = "[ من هنا"
-                setOnClickListener { mark { selection.startingAt(it, total) } }
+                setOnClickListener { mark { selections.current.startingAt(it, total) } }
             }, third)
             addView(Button(activity).apply {
                 text = "لحد هنا ]"
-                setOnClickListener { mark { selection.endingAt(it, total) } }
+                setOnClickListener { mark { selections.current.endingAt(it, total) } }
             }, third)
             addView(Button(activity).apply {
                 text = "✕ التحديد"
                 setOnClickListener {
-                    selection = null
-                    applyLoop()
+                    selections.clear()
                 }
             }, third)
         })
@@ -695,8 +730,8 @@ class PlayTest(private val activity: Activity) {
         }
         controller = created
         PlaybackService.commands = remote
-        selection = null
         looping = false
+        selections.reset()
         timeline.show(source)
         seekResult.text = ""
         applyLoop()
