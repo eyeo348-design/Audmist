@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
-import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import com.audmist.core.AudioSource
@@ -17,6 +16,8 @@ import com.audmist.core.rulerLabel
 import com.audmist.core.minorTicks
 import com.audmist.core.edgeAt
 import com.audmist.core.edgeScroll
+import com.audmist.core.pinched
+import com.audmist.core.spreadFactor
 import com.audmist.core.snapped
 import com.audmist.core.dragged
 import com.audmist.core.Edge
@@ -96,15 +97,16 @@ class TimelineView(
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11 * density }
 
-    private val pinch = ScaleGestureDetector(
-        context,
-        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                zoom(detector.scaleFactor, detector.focusX)
-                return true
-            }
-        },
-    ).apply { isQuickScaleEnabled = false }
+    /* The two fingers of a zoom, as last seen. */
+    private var spreadX = 0f
+    private var spreadY = 0f
+    private var middleX = 0f
+
+    /** Whether they zoom the height: decided by how they were put down. */
+    private var upright = false
+
+    /** Told when the magnification of the height changes. */
+    var onAmplitude: (Float) -> Unit = {}
 
     private val waveform = WaveformRenderer(density) { invalidate() }
 
@@ -116,11 +118,16 @@ class TimelineView(
             invalidate()
         }
 
-    /** Magnifies the height 1, 2, 4 then 8 times, to see quiet sound. */
-    fun nextAmplitude(): Int {
-        waveform.amplitude = if (waveform.amplitude >= 8f) 1f else waveform.amplitude * 2
+    /** Magnifies the height 2, 4 then 8 times and back to 1, to see quiet sound. */
+    fun nextAmplitude() {
+        val now = waveform.amplitude
+        magnify(listOf(2f, 4f, 8f).firstOrNull { it > now * 1.01f } ?: 1f)
+    }
+
+    private fun magnify(amplitude: Float) {
+        waveform.amplitude = amplitude.coerceIn(1f, 16f)
+        onAmplitude(waveform.amplitude)
         invalidate()
-        return waveform.amplitude.toInt()
     }
 
     /** For a length that was an estimate and is now known; the zoom stays. */
@@ -220,7 +227,6 @@ class TimelineView(
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val view = current() ?: return false
-        pinch.onTouchEvent(event)
         val x = event.x
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -247,9 +253,24 @@ class TimelineView(
                 gesture = Gesture.ZOOM
                 scrubbed = null
                 keepTouch()
+                if (event.pointerCount == 2) {
+                    upright = abs(event.getY(1) - event.getY(0)) > abs(event.getX(1) - event.getX(0))
+                    holdFingers(event, 0, 1)
+                }
+            }
+
+            // The fingers that stay may be others than the two followed
+            MotionEvent.ACTION_POINTER_UP -> if (event.pointerCount > 2) {
+                val stay = (0 until event.pointerCount).filter { it != event.actionIndex }
+                holdFingers(event, stay[0], stay[1])
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (gesture == Gesture.ZOOM) {
+                    if (event.pointerCount >= 2) pinch(view, event)
+                    invalidate()
+                    return true
+                }
                 if (gesture == Gesture.TAP && abs(x - downX) > slop) {
                     removeCallbacks(hold)
                     keepTouch()
@@ -295,6 +316,24 @@ class TimelineView(
         }
         invalidate()
         return true
+    }
+
+    private fun holdFingers(event: MotionEvent, first: Int, second: Int) {
+        spreadX = abs(event.getX(second) - event.getX(first))
+        spreadY = abs(event.getY(second) - event.getY(first))
+        middleX = (event.getX(second) + event.getX(first)) / 2
+    }
+
+    /** Side by side they zoom the time, one above the other the height; both scroll. */
+    private fun pinch(view: Viewport, event: MotionEvent) {
+        val oldX = spreadX
+        val oldY = spreadY
+        val oldMiddle = middleX
+        holdFingers(event, 0, 1)
+        val least = 40 * density
+        val factor = if (upright) 1f else spreadFactor(oldX, spreadX, least)
+        viewport = view.pinched(oldMiddle, middleX, factor, total, width.toFloat())
+        if (upright) magnify(waveform.amplitude * spreadFactor(oldY, spreadY, least))
     }
 
     private fun startEdge() {

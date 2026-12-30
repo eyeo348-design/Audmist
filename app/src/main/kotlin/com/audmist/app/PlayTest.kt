@@ -362,8 +362,11 @@ class PlayTest(private val activity: Activity) {
                 setOnClickListener { timeline.zoom(2f) }
             }, third)
             addView(Button(activity).apply {
+                val height = this
                 text = "ارتفاع ×1"
-                setOnClickListener { text = "ارتفاع ×${timeline.nextAmplitude()}" }
+                // Fingers change it too
+                timeline.onAmplitude = { height.text = "ارتفاع ×${"%.0f".format(java.util.Locale.US, it)}" }
+                setOnClickListener { timeline.nextAmplitude() }
             }, third)
         })
         addView(LinearLayout(activity).apply {
