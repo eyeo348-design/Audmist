@@ -1,3 +1,5 @@
+import java.time.Duration
+
 // Pure Kotlin: no Android dependencies allowed here
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -14,6 +16,6 @@ dependencies {
 
 // A test that hangs must fail by name, not hold the build for hours
 tasks.withType<Test>().configureEach {
-    timeout.set(java.time.Duration.ofMinutes(3))
+    timeout.set(Duration.ofMinutes(3))
     testLogging { events("started", "failed") }
 }
