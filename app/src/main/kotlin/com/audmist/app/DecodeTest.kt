@@ -74,6 +74,11 @@ class DecodeTest(private val activity: Activity) {
         addView(cancelButton)
     }
 
+    /** A screen that is gone must not keep a decoding running. */
+    fun close() {
+        cancelled.set(true)
+    }
+
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data ?: return
         if (requestCode != PICK_AUDIO || resultCode != Activity.RESULT_OK) return

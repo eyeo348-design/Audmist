@@ -66,5 +66,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         playTest?.close()
+        decodeTest?.close()
     }
 }

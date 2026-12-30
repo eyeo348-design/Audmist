@@ -92,6 +92,34 @@ class PlaybackTest {
         assertTrue(output.heard.isEmpty())
     }
 
+    /** Counts the reads, to see how far ahead the player goes. */
+    private class Counting(private val inner: AudioSource) : AudioSource by inner {
+        @Volatile var reads = 0
+        override fun read(startFrame: Long, buffer: AudioBuffer): Outcome<Int> {
+            reads++
+            return inner.read(startFrame, buffer)
+        }
+    }
+
+    @Test
+    fun readsOnlyALittleAheadAndLeavesNoThread() {
+        val long = Counting(MemoryAudioSource(format, FloatArray(1_000_000)))
+        var stopped = false
+
+        // A speaker that takes nothing for a while: reading must wait for it
+        val output = object : AudioOutput by FakeOutput() {
+            override fun write(buffer: AudioBuffer): Outcome<Unit> {
+                Thread.sleep(200)
+                stopped = true
+                return Outcome.Success(Unit)
+            }
+        }
+        play(long, output, isStopped = { stopped })
+
+        assertTrue("${long.reads} reads", long.reads in 1..8)
+        assertTrue(Thread.getAllStackTraces().keys.none { it.name == "read-ahead" && it.isAlive })
+    }
+
     @Test
     fun errorsAreReturned() {
         val output = FakeOutput().apply { failure = AppError.Io() }

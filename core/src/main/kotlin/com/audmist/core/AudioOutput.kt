@@ -28,6 +28,7 @@ interface AudioOutput : Closeable {
 }
 
 private const val BLOCK = 2048
+private const val AHEAD = 8 // blocks read before they are needed, about a third of a second
 
 /**
  * The exact position being heard once [played] frames have left the output, when
@@ -61,26 +62,21 @@ fun play(
 
     fun heard() = positionAfter(output.playedFrames, start, around, total)
 
-    val block = AudioBuffer(source.format, BLOCK)
-    var next = start
-    while (!isStopped()) {
-        if (next >= end) {
-            next = around?.start ?: break
+    ReadAhead(source, start, end, around?.start, AHEAD, BLOCK).use { reader ->
+        while (true) {
+            // Null when stopped: whatever was read ahead is simply dropped
+            val item = reader.next(isStopped) ?: break
+            item.error?.let { return Outcome.Failure(it) }
+            val block = item.block ?: break
+
+            val written = output.write(block)
+            if (written is Outcome.Failure) return written
+
+            var peak = 0f
+            for (c in 0 until source.format.channels) peak = maxOf(peak, block.peak(c))
+            onProgress(heard(), peak)
+            reader.recycle(block)
         }
-        val read = source.read(next, block)
-        // A seek may have arrived during the read: that audio is no longer wanted
-        if (isStopped()) break
-        if (read is Outcome.Failure) return read
-        if (block.frames == 0) return Outcome.Failure(AppError.CorruptedData())
-        block.frames = minOf(block.frames.toLong(), end - next).toInt()
-        next += block.frames
-
-        val written = output.write(block)
-        if (written is Outcome.Failure) return written
-
-        var peak = 0f
-        for (c in 0 until source.format.channels) peak = maxOf(peak, block.peak(c))
-        onProgress(heard(), peak)
     }
     if (!isStopped()) {
         output.finish()
