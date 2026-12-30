@@ -59,7 +59,7 @@ class SelectionTest {
         samples[199] = -0.1f
         val source = MemoryAudioSource(AudioFormat(48000, 1), samples)
 
-        assertEquals(99L, source.nearestZeroCrossing(120, 50))
+        assertEquals(100L, source.nearestZeroCrossing(120, 50)) // both sides alike: the later
         assertEquals(199L, source.nearestZeroCrossing(180, 50))
         assertEquals(150L, source.nearestZeroCrossing(150, 10))
         assertEquals(0L, source.nearestZeroCrossing(0, 50))
