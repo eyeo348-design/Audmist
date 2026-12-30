@@ -112,6 +112,7 @@ class AudioPipelineTest {
     fun fileShorterThanItClaimsIsReportedNotLooped() {
         val truncated = object : AudioSource by mono(48000, FloatArray(100)) {
             override val totalFrames = 500L
+            override val readyFrames = 500L // fully there, just not as long as it says
         }
 
         val result = extractPeaks(truncated)
