@@ -144,11 +144,15 @@ class PlaybackControllerTest {
     fun manyQuickSeeksOnlyPlayTheLast() {
         // The first output is slow to open, so the seeks pile up behind it
         val opened = Semaphore(0)
+        val opening = Semaphore(0)
         val busy = PlaybackController(source, {
+            opening.release()
             opened.acquire()
             Outcome.Success(SteppedOutput().also { outputs += it })
         })
         busy.play()
+        // Seek only once the first output is really being opened
+        assertTrue(opening.tryAcquire(5, TimeUnit.SECONDS))
         for (frame in 1L..100L) busy.seek(frame * 50)
 
         opened.release(200)
