@@ -68,6 +68,8 @@ fun play(
             next = around?.start ?: break
         }
         val read = source.read(next, block)
+        // A seek may have arrived during the read: that audio is no longer wanted
+        if (isStopped()) break
         if (read is Outcome.Failure) return read
         if (block.frames == 0) return Outcome.Failure(AppError.CorruptedData())
         block.frames = minOf(block.frames.toLong(), end - next).toInt()

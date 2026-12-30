@@ -141,6 +141,28 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun manyQuickSeeksOnlyPlayTheLast() {
+        // The first output is slow to open, so the seeks pile up behind it
+        val opened = Semaphore(0)
+        val busy = PlaybackController(source, {
+            opened.acquire()
+            Outcome.Success(SteppedOutput().also { outputs += it })
+        })
+        busy.play()
+        for (frame in 1L..100L) busy.seek(frame * 50)
+
+        opened.release(200)
+        permits.release(100)
+        await("end") { busy.state.status == PlaybackStatus.STOPPED }
+
+        // The one that was opening, and the last request: nothing in between
+        assertEquals(2, outputs.size)
+        assertTrue(outputs[0].heard.isEmpty())
+        assertEquals(5000f, outputs[1].heard.first(), 0f)
+        busy.close()
+    }
+
+    @Test
     fun seekingWhilePlayingCarriesOnFromThere() {
         controller.play()
         step(2048)

@@ -78,6 +78,21 @@ class PlaybackTest {
     }
 
     @Test
+    fun audioReadForAnOldRequestIsDropped() {
+        var stopped = false
+        // The seek lands while the read is under way
+        val slow = object : AudioSource by source {
+            override fun read(startFrame: Long, buffer: AudioBuffer) =
+                source.read(startFrame, buffer).also { stopped = true }
+        }
+        val output = FakeOutput()
+
+        play(slow, output, isStopped = { stopped })
+
+        assertTrue(output.heard.isEmpty())
+    }
+
+    @Test
     fun errorsAreReturned() {
         val output = FakeOutput().apply { failure = AppError.Io() }
 
