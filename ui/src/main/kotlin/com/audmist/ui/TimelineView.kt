@@ -9,7 +9,10 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
+import com.audmist.core.AudioSource
 import com.audmist.core.FrameRange
+import com.audmist.core.PROJECT_SAMPLE_RATE
+import com.audmist.core.PeakData
 import com.audmist.core.Timebase
 import com.audmist.core.Viewport
 import com.audmist.core.following
@@ -24,7 +27,7 @@ import kotlin.math.abs
 private enum class Gesture { NONE, TAP, PAN, SCRUB, ZOOM }
 
 /**
- * The timeline: a ruler, the selection and the playhead. A tap goes there, a
+ * The timeline: a ruler, the waveform, the selection and the playhead. A tap goes there, a
  * drag scrolls, two fingers zoom, and a drag along the ruler slides the
  * playhead, as in BandLab. Left is the start in every language.
  */
@@ -72,9 +75,28 @@ class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(
         },
     ).apply { isQuickScaleEnabled = false }
 
-    fun show(totalFrames: Long, sampleRate: Int) {
-        total = totalFrames
-        timebase = Timebase(sampleRate)
+    private val waveform = WaveformRenderer(density) { invalidate() }
+
+    /** The summary of the sound, which may still be growing. */
+    var peaks: PeakData?
+        get() = waveform.peaks
+        set(value) {
+            waveform.peaks = value
+            invalidate()
+        }
+
+    /** Magnifies the height 1, 2, 4 then 8 times, to see quiet sound. */
+    fun nextAmplitude(): Int {
+        waveform.amplitude = if (waveform.amplitude >= 8f) 1f else waveform.amplitude * 2
+        invalidate()
+        return waveform.amplitude.toInt()
+    }
+
+    /** [source] must be safe to read while the player reads it too. Null empties. */
+    fun show(source: AudioSource?) {
+        total = source?.totalFrames ?: 0
+        timebase = Timebase(source?.format?.sampleRate ?: PROJECT_SAMPLE_RATE)
+        waveform.show(source)
         viewport = null
         playhead = 0
         selection = null
@@ -112,7 +134,7 @@ class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthSpec), (120 * density).toInt())
+        setMeasuredDimension(MeasureSpec.getSize(widthSpec), (200 * density).toInt())
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -190,6 +212,7 @@ class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(
             canvas.drawRect(view.xOf(it.start), rulerHeight, view.xOf(it.end), tall, paint)
         }
 
+        waveform.draw(canvas, view, width, rulerHeight, tall, scrubbed ?: playhead, total)
         drawRuler(canvas, view, wide)
 
         val x = view.xOf(scrubbed ?: playhead)

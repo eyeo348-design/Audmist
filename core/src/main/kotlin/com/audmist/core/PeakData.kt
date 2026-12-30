@@ -113,21 +113,32 @@ class PeakData private constructor(
         fun build(): PeakData {
             check(frames == totalFrames) { "Audio is missing: $frames of $totalFrames frames" }
             if (filled > 0) close()
-            val coarse = Array(channels) { summarise(fine[it]) }
-            return PeakData(channels, totalFrames, fine, coarse)
+            return summary(totalFrames, size)
         }
 
-        private fun summarise(level: Level): Level {
-            val result = Level((size + GROUP - 1) / GROUP)
+        /**
+         * What has been collected so far, to draw while the rest is still
+         * being read: it ends where the last whole 256 frames do. Later [add]
+         * calls do not change it.
+         */
+        fun snapshot(): PeakData = summary(minOf(bucket.toLong() * BUCKET, totalFrames), bucket)
+
+        private fun summary(length: Long, entries: Int): PeakData {
+            val coarse = Array(channels) { summarise(fine[it], length, entries) }
+            return PeakData(channels, length, fine, coarse)
+        }
+
+        private fun summarise(level: Level, length: Long, entries: Int): Level {
+            val result = Level((entries + GROUP - 1) / GROUP)
             for (group in result.min.indices) {
                 val start = group * GROUP
-                val end = min(start + GROUP, size)
+                val end = min(start + GROUP, entries)
                 var low = level.min[start]
                 var high = level.max[start]
                 var power = 0.0
                 var covered = 0L
                 for (i in start until end) {
-                    val frames = min(BUCKET.toLong(), totalFrames - i.toLong() * BUCKET)
+                    val frames = min(BUCKET.toLong(), length - i.toLong() * BUCKET)
                     low = min(low, level.min[i])
                     high = max(high, level.max[i])
                     power += level.power[i].toDouble() * frames

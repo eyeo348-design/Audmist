@@ -26,6 +26,9 @@ import com.audmist.core.AppLog
 import com.audmist.core.AudioSource
 import com.audmist.core.ClickSource
 import com.audmist.core.FrameRange
+import com.audmist.core.PeakData
+import com.audmist.core.SharedSource
+import com.audmist.core.extractPeaks
 import com.audmist.core.OutputKind
 import com.audmist.core.PlaybackController
 import com.audmist.core.PlaybackState
@@ -322,6 +325,10 @@ class PlayTest(private val activity: Activity) {
                 text = "تكبير +"
                 setOnClickListener { timeline.zoom(2f) }
             }, third)
+            addView(Button(activity).apply {
+                text = "ارتفاع ×1"
+                setOnClickListener { text = "ارتفاع ×${timeline.nextAmplitude()}" }
+            }, third)
         })
         addView(seek)
         addView(meter)
@@ -479,6 +486,7 @@ class PlayTest(private val activity: Activity) {
         opening?.cancelled = true
         controller?.close()
         controller = null
+        timeline.show(null)
         PlaybackService.update(activity, null)
         PlaybackService.commands = null
         focus.release()
@@ -518,7 +526,28 @@ class PlayTest(private val activity: Activity) {
         }
     }
 
-    private fun load(source: AudioSource) {
+    /** Draws the waveform bit by bit while the sound already plays. */
+    private fun summarise(source: AudioSource, owner: PlaybackController) {
+        thread(name = "peaks", priority = Thread.MIN_PRIORITY) {
+            fun show(peaks: PeakData) = activity.runOnUiThread { if (controller === owner) timeline.peaks = peaks }
+            try {
+                val started = System.nanoTime()
+                extractPeaks(source, { controller !== owner }, onPartial = ::show).fold(
+                    onSuccess = {
+                        show(it)
+                        AppLog.i("Waveform", "Summary in ${(System.nanoTime() - started) / 1_000_000} ms")
+                    },
+                    onFailure = { if (controller === owner) AppLog.e("Waveform", "Summary failed", it.cause) },
+                )
+            } catch (e: CancellationException) {
+                // Another file was picked
+            }
+        }
+    }
+
+    private fun load(loaded: AudioSource) {
+        // The player and the waveform both read it
+        val source = SharedSource(loaded)
         total = source.totalFrames
         timebase = Timebase(source.format.sampleRate)
         playhead = Playhead(timebase.sampleRate, total) { delayMillis * timebase.sampleRate / 1000L }
@@ -533,10 +562,11 @@ class PlayTest(private val activity: Activity) {
         PlaybackService.commands = remote
         selection = null
         looping = false
-        timeline.show(total, timebase.sampleRate)
+        timeline.show(source)
         seekResult.text = ""
         applyLoop()
         show(created.state)
+        summarise(source, created)
         listenForUnplugging(true)
         if (visible) startPlaying()
     }
