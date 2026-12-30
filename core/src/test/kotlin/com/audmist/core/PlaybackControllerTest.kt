@@ -195,6 +195,44 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun loopingASelectionAroundThePlaceDoesNotJump() {
+        controller.play()
+        step(2048)
+        outputs.single().latency = 48
+
+        controller.setLoop(FrameRange(1000, 5000))
+        await("new output") { outputs.size == 2 }
+        permits.release()
+        await("block") { outputs[1].heard.isNotEmpty() }
+
+        assertEquals(2000f, outputs[1].heard.first(), 0f)
+    }
+
+    @Test
+    fun loopingASelectionElsewhereJumpsToItsStart() {
+        controller.play()
+        step(2048)
+
+        controller.setLoop(FrameRange(6000, 9000))
+        await("new output") { outputs.size == 2 }
+        permits.release()
+        await("block") { outputs[1].heard.isNotEmpty() }
+
+        assertEquals(6000f, outputs[1].heard.first(), 0f)
+    }
+
+    @Test
+    fun selectingWhilePausedStaysPaused() {
+        controller.seek(500)
+        controller.setLoop(FrameRange(6000, 9000))
+        assertEquals(500L, controller.state.position)
+        assertEquals(PlaybackStatus.STOPPED, controller.state.status)
+
+        controller.play()
+        assertEquals(6000L, controller.state.position)
+    }
+
+    @Test
     fun failureToOpenIsReported() {
         val broken = PlaybackController(source, { Outcome.Failure(AppError.Io()) })
 

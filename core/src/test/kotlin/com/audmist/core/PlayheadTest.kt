@@ -52,6 +52,16 @@ class PlayheadTest {
     }
 
     @Test
+    fun aShortLoopIsNotMistakenForShaking() {
+        val loop = FrameRange(1000, 1100)
+        playhead.update(playing(1090, at = 0, loop = loop))
+        assertEquals(1095L, playhead.frameAt(5 * millis))
+
+        playhead.update(playing(1020, at = 5, loop = loop))
+        assertEquals(1020L, playhead.frameAt(5 * millis))
+    }
+
+    @Test
     fun userDelayHoldsTheLineBackOnlyWhilePlaying() {
         val late = Playhead(1000, 10_000) { 200 }
         late.update(playing(500, at = 0))

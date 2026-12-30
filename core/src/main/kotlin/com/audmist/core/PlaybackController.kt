@@ -69,8 +69,7 @@ class PlaybackController(
         val current = session
         current?.output?.let {
             it.pause()
-            // To the sample: the last report is up to a block old
-            position = positionAfter(it.playedFrames, current.from, current.loop, source.totalFrames)
+            position = heardPosition()
         }
         publish(state.copy(status = PlaybackStatus.PAUSED, position = position, peak = 0f))
     }
@@ -97,16 +96,35 @@ class PlaybackController(
         if (wasPlaying) start(target) else publish(state.copy(position = target))
     }
 
-    /** Null plays straight through. */
+    /**
+     * Repeats [range], or plays straight through when null. While playing, the
+     * sound carries on from where it is, or jumps to the start of the range when
+     * it is outside it.
+     */
     @Synchronized
     fun setLoop(range: FrameRange?) {
         if (closed) return
         val loop = range?.clampedTo(source.totalFrames)?.takeUnless { it.isEmpty }
+        if (loop == state.loop) return
         val status = state.status
+        // Asked before the old playback is gone
+        var position = if (status == PlaybackStatus.PLAYING) heardPosition() else state.position
         end()
-        publish(state.copy(loop = loop))
         // The running playback was built around the old loop
-        if (status == PlaybackStatus.PLAYING) start(state.position)
+        if (status == PlaybackStatus.PLAYING) {
+            if (loop != null && position !in loop) position = loop.start
+            publish(state.copy(loop = loop, position = position))
+            start(position)
+        } else {
+            publish(state.copy(loop = loop))
+        }
+    }
+
+    /** To the sample: the last report is up to a block old. */
+    private fun heardPosition(): Long {
+        val current = session
+        val output = current?.output ?: return state.position
+        return positionAfter(output.playedFrames, current.from, current.loop, source.totalFrames)
     }
 
     @Synchronized

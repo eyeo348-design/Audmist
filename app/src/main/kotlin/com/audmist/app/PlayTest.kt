@@ -30,9 +30,11 @@ import com.audmist.core.PlaybackStatus
 import com.audmist.core.Playhead
 import com.audmist.core.Samples
 import com.audmist.core.Timebase
+import com.audmist.core.endingAt
 import com.audmist.core.flatMap
 import com.audmist.core.fold
 import com.audmist.core.outcomeOf
+import com.audmist.core.startingAt
 import com.audmist.ui.userMessage
 import java.io.File
 import kotlin.concurrent.thread
@@ -54,6 +56,8 @@ class PlayTest(private val activity: Activity) {
     private var playhead: Playhead? = null
     private var ticking = false
     private var checkingSync = false
+    private var selection: FrameRange? = null
+    private var looping = false
 
     private val preferences by lazy { activity.getSharedPreferences("playback", Context.MODE_PRIVATE) }
     private var delayMillis = 0
@@ -158,9 +162,37 @@ class PlayTest(private val activity: Activity) {
     }
     private val loopButton = Button(activity).apply {
         setOnClickListener {
-            val current = controller ?: return@setOnClickListener
-            current.setLoop(if (current.state.loop == null) FrameRange(0, total) else null)
+            looping = !looping
+            applyLoop()
         }
+    }
+
+    private val selectionLabel = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
+
+    /** Moves one edge of the selection to where the sound is now. */
+    private fun mark(edge: (position: Long) -> FrameRange) {
+        val current = controller ?: return
+        // Where the line is drawn: what the user saw when tapping
+        val position = playhead?.frameAt(System.nanoTime()) ?: current.state.position
+        val range = edge(position)
+        // Shorter than this is a buzz, not a loop
+        if (range.length < timebase.sampleRate / 100) return
+        selection = range
+        applyLoop()
+    }
+
+    /** Repeats the selection, or the whole sound when nothing is selected. */
+    private fun applyLoop() {
+        loopButton.text = when {
+            !looping -> "تكرار: لا"
+            selection == null -> "تكرار: الكل"
+            else -> "تكرار: التحديد"
+        }
+        selectionLabel.text = selection?.let {
+            "التحديد: ${timebase.format(it.start)} ← ${timebase.format(it.end)}\n" +
+                "المدة ${timebase.format(it.length)}"
+        } ?: "مفيش تحديد"
+        controller?.setLoop(if (looping) selection ?: FrameRange(0, total) else null)
     }
 
     /** Type a time or a sample number, like the time box of Audacity. */
@@ -235,6 +267,26 @@ class PlayTest(private val activity: Activity) {
             addView(playButton, third)
             addView(stopButton, third)
             addView(loopButton, third)
+        })
+        addView(selectionLabel)
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
+                text = "[ من هنا"
+                setOnClickListener { mark { selection.startingAt(it, total) } }
+            }, third)
+            addView(Button(activity).apply {
+                text = "لحد هنا ]"
+                setOnClickListener { mark { selection.endingAt(it, total) } }
+            }, third)
+            addView(Button(activity).apply {
+                text = "✕ التحديد"
+                setOnClickListener {
+                    selection = null
+                    applyLoop()
+                }
+            }, third)
         })
         addView(delayLabel)
         addView(LinearLayout(activity).apply {
@@ -335,6 +387,9 @@ class PlayTest(private val activity: Activity) {
             activity.runOnUiThread { if (controller === created) show(state) }
         }
         controller = created
+        selection = null
+        looping = false
+        applyLoop()
         show(created.state)
         if (visible) created.play()
     }
@@ -344,7 +399,6 @@ class PlayTest(private val activity: Activity) {
     private fun show(state: PlaybackState) {
         val playing = state.status == PlaybackStatus.PLAYING
         playButton.text = if (playing) "إيقاف مؤقت" else "تشغيل"
-        loopButton.text = if (state.loop == null) "تكرار: لا" else "تكرار: نعم"
         panel.keepScreenOn = playing
         when (state.status) {
             PlaybackStatus.PLAYING -> if (!focus.acquire()) controller?.pause()

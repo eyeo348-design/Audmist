@@ -23,7 +23,9 @@ class Playhead(
 
     fun update(next: PlaybackState) {
         // Anything but moving on is shown exactly as reported
-        if (next.status != PlaybackStatus.PLAYING || state.status != PlaybackStatus.PLAYING) shown = next.position
+        val carryingOn = next.status == PlaybackStatus.PLAYING && state.status == PlaybackStatus.PLAYING &&
+            next.loop == state.loop
+        if (!carryingOn) shown = next.position
         if (next.status == PlaybackStatus.PLAYING && state.status != PlaybackStatus.PLAYING) began = next.position
         state = next
     }
@@ -35,15 +37,17 @@ class Playhead(
         var frame = (state.position + elapsed * sampleRate / NANOS - delayFrames()).coerceAtLeast(0)
         // The delay must not pull the line behind where playing began
         if (state.position >= began) frame = frame.coerceAtLeast(began)
-        val loop = state.loop
-        if (loop != null && state.position < loop.end && frame >= loop.end) {
+        val loop = state.loop?.takeIf { state.position < it.end }
+        if (loop != null && frame >= loop.end) {
             frame = loop.start + (frame - loop.end) % loop.length
         }
         frame = frame.coerceAtMost(totalFrames)
 
         // A report slightly behind the estimate must not make the line shake
         val back = shown - frame
-        if (back <= 0 || back > sampleRate / 4) shown = frame
+        // In a short loop even a small step back can be the next time round
+        val shake = minOf(sampleRate / 4L, loop?.let { it.length / 2 } ?: Long.MAX_VALUE)
+        if (back <= 0 || back > shake) shown = frame
         return shown
     }
 }
