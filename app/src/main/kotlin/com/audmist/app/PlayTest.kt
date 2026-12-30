@@ -35,6 +35,7 @@ import com.audmist.core.flatMap
 import com.audmist.core.fold
 import com.audmist.core.outcomeOf
 import com.audmist.core.startingAt
+import com.audmist.ui.TimelineView
 import com.audmist.ui.userMessage
 import java.io.File
 import kotlin.concurrent.thread
@@ -47,6 +48,7 @@ private const val DELAY_KEY = "extra_delay_ms"
 /** Temporary tool for debug builds: plays a picked file. */
 class PlayTest(private val activity: Activity) {
     private var controller: PlaybackController? = null
+    private val timeline = TimelineView(activity) { controller?.seek(it) }
     private var total = 0L
     private var timebase = Timebase()
     private var opening: Opening? = null
@@ -192,6 +194,7 @@ class PlayTest(private val activity: Activity) {
             "التحديد: ${timebase.format(it.start)} ← ${timebase.format(it.end)}\n" +
                 "المدة ${timebase.format(it.length)}"
         } ?: "مفيش تحديد"
+        timeline.selection = selection
         controller?.setLoop(if (looping) selection ?: FrameRange(0, total) else null)
     }
 
@@ -243,6 +246,23 @@ class PlayTest(private val activity: Activity) {
 
     private val controls = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
+        addView(timeline)
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
+                text = "تصغير −"
+                setOnClickListener { timeline.zoom(0.5f) }
+            }, third)
+            addView(Button(activity).apply {
+                text = "الكل"
+                setOnClickListener { timeline.showAll() }
+            }, third)
+            addView(Button(activity).apply {
+                text = "تكبير +"
+                setOnClickListener { timeline.zoom(2f) }
+            }, third)
+        })
         addView(seek)
         addView(meter)
         // Fine steps, as the arrow keys give on a computer
@@ -389,6 +409,7 @@ class PlayTest(private val activity: Activity) {
         controller = created
         selection = null
         looping = false
+        timeline.show(total, timebase.sampleRate)
         applyLoop()
         show(created.state)
         if (visible) created.play()
@@ -430,6 +451,7 @@ class PlayTest(private val activity: Activity) {
             flash.visibility = if (lit) View.VISIBLE else View.INVISIBLE
         }
         time.text = "${clock(position)}\nعينة $position — دوس للانتقال"
+        timeline.playhead = position
         seek.progress = if (total > 0) (position * seek.max / total).toInt() else 0
     }
 }
