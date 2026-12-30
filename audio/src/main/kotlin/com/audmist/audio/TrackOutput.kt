@@ -61,7 +61,6 @@ private class TrackOutput(override val format: AudioFormat) : AudioOutput {
             throw IOException("The audio output could not be opened")
         }
         track.play()
-        AppLog.i("Output", "Opened $format, buffer ${track.bufferSizeInFrames} frames")
     }
 
     private val stamp = AudioTimestamp()
@@ -154,7 +153,13 @@ private class TrackOutput(override val format: AudioFormat) : AudioOutput {
         if (released) return
         // Each underrun is a gap that could be heard; one at the very end is normal
         val seconds = writtenFrames / format.sampleRate
-        AppLog.i("Output", "Closed after $seconds s, ${track.underrunCount} underruns")
+        // Seeking makes many short outputs: they would push everything else out of the log
+        if (seconds >= 5) {
+            AppLog.i(
+                "Output",
+                "Closed $format after $seconds s, buffer ${track.bufferSizeInFrames}, ${track.underrunCount} underruns",
+            )
+        }
         stop()
         released = true
         track.release()

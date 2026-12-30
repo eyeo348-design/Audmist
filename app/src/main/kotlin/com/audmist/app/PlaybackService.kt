@@ -10,7 +10,9 @@ import android.content.Intent
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import com.audmist.core.AppLog
@@ -21,6 +23,7 @@ private const val NOTIFICATION = 1
 private const val PLAY = "play"
 private const val PAUSE = "pause"
 private const val STOP = "stop"
+private const val CALM_MS = 300L
 private const val LONGEST_MS = 10 * 60 * 60 * 1000L
 
 /**
@@ -69,6 +72,8 @@ class PlaybackService : Service() {
     private lateinit var awake: PowerManager.WakeLock
     private var shown: Now? = null
     private var shownAt = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    private val later = Runnable { show() }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -112,6 +117,7 @@ class PlaybackService : Service() {
     }
 
     private fun show() {
+        handler.removeCallbacks(later)
         val current = now
         if (current == null) {
             running = null
@@ -128,6 +134,11 @@ class PlaybackService : Service() {
         if (before != null && before.playing == current.playing && before.durationMillis == current.durationMillis) {
             val expected = before.positionMillis + if (before.playing) elapsed - shownAt else 0
             if (abs(current.positionMillis - expected) < 1000) return
+            // Many jumps in a row: Android drops notifications sent this fast
+            if (elapsed - shownAt < CALM_MS) {
+                handler.postDelayed(later, CALM_MS)
+                return
+            }
         }
         shown = current
         shownAt = elapsed
@@ -189,6 +200,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         if (running === this) running = null
+        handler.removeCallbacks(later)
         if (awake.isHeld) awake.release()
         session.release()
         AppLog.i("Service", "Stopped")

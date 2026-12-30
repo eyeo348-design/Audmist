@@ -50,6 +50,7 @@ private const val DELAY_KEY = "extra_delay_ms"
 
 /** Temporary tool for debug builds: plays a picked file. */
 class PlayTest(private val activity: Activity) {
+    @Volatile
     private var controller: PlaybackController? = null
     private val timeline = TimelineView(activity) { controller?.seek(it) }
     private var total = 0L
@@ -249,6 +250,36 @@ class PlayTest(private val activity: Activity) {
             .show()
     }
 
+    private val seekResult = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
+    private var seekTesting = false
+
+    private fun testSeeking() {
+        val current = controller ?: return
+        if (seekTesting) return
+        if (total < timebase.sampleRate * 30L) {
+            seekResult.text = "اختار ملف أطول من 30 ثانية"
+            return
+        }
+        looping = false
+        applyLoop()
+        startPlaying()
+        if (current.state.status != PlaybackStatus.PLAYING) return
+        seekTesting = true
+        val length = total
+        val rate = timebase.sampleRate
+        thread(name = "seek-test") {
+            fun show(text: String) = activity.runOnUiThread { if (controller === current) seekResult.text = text }
+            // Pausing or picking another file ends the test
+            val result = timeSeeks(
+                current, length, rate,
+                isCancelled = { controller !== current || current.state.status != PlaybackStatus.PLAYING },
+                report = ::show,
+            )
+            show(result ?: "الاختبار اتلغى")
+            activity.runOnUiThread { seekTesting = false }
+        }
+    }
+
     private fun changeDelay(millis: Int) {
         val changed = (delayMillis + millis).coerceIn(-200, 500)
         delays[output] = changed
@@ -337,6 +368,11 @@ class PlayTest(private val activity: Activity) {
                 }
             }, third)
         })
+        addView(Button(activity).apply {
+            text = "اختبار التنقل السريع"
+            setOnClickListener { testSeeking() }
+        })
+        addView(seekResult)
         addView(delayLabel)
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -498,6 +534,7 @@ class PlayTest(private val activity: Activity) {
         selection = null
         looping = false
         timeline.show(total, timebase.sampleRate)
+        seekResult.text = ""
         applyLoop()
         show(created.state)
         listenForUnplugging(true)
