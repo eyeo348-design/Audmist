@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.net.Uri
+import android.system.Os
+import android.os.ParcelFileDescriptor
 import android.view.View
 import android.text.InputType
 import android.view.Choreographer
@@ -27,8 +29,10 @@ import com.audmist.core.AudioSource
 import com.audmist.core.ClickSource
 import com.audmist.core.FrameRange
 import com.audmist.core.PeakData
+import com.audmist.core.PeakCache
 import com.audmist.core.SharedSource
 import com.audmist.core.extractPeaks
+import com.audmist.audio.fingerprint
 import com.audmist.core.OutputKind
 import com.audmist.core.PlaybackController
 import com.audmist.core.PlaybackState
@@ -44,6 +48,7 @@ import com.audmist.core.startingAt
 import com.audmist.ui.TimelineView
 import com.audmist.ui.userMessage
 import java.io.File
+import java.io.FileInputStream
 import kotlin.concurrent.thread
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -99,7 +104,7 @@ class PlayTest(private val activity: Activity) {
             close()
             checkingSync = true
             panel.visibility = View.VISIBLE
-            load(ClickSource())
+            load(ClickSource(), null, null)
         }
     }
 
@@ -532,15 +537,21 @@ class PlayTest(private val activity: Activity) {
             }
         }
 
+        // Seen before? Then its waveform is already on disk
+        var key: String? = null
+        var cached: PeakData? = null
+
         fun playable(source: AudioSource) {
             handedOut = source
             AppLog.i("PlayTest", "Playable after ${(System.nanoTime() - started) / 1_000_000} ms")
-            activity.runOnUiThread { if (current.cancelled) source.close() else load(source) }
+            activity.runOnUiThread { if (current.cancelled) source.close() else load(source, key, cached) }
         }
 
         val result = try {
             outcomeOf { activity.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open file") }
                 .flatMap { file ->
+                    key = identify(file)
+                    cached = key?.let { peakCache.load(it) }
                     file.use { openAudio(it, wav, { current.cancelled }, ::progress, ::playable) }
                 }
         } catch (e: CancellationException) {
@@ -553,6 +564,7 @@ class PlayTest(private val activity: Activity) {
             if (handedOut != null) {
                 // Already playing: only the exact length is new
                 if (!current.cancelled) {
+                    decodedWhole = result.fold({ !it.isIncomplete }, { false })
                     completeLength()
                     preparing.text = result.fold({ "" }, { "الملف اتقرا لحد هنا بس: ${it.userMessage()}" })
                 }
@@ -560,7 +572,12 @@ class PlayTest(private val activity: Activity) {
             }
             result.fold(
                 onSuccess = { audio ->
-                    if (current.cancelled) audio.source.close() else load(audio.source)
+                    if (current.cancelled) {
+                        audio.source.close()
+                    } else {
+                        load(audio.source, key, cached)
+                        decodedWhole = !audio.isIncomplete
+                    }
                 },
                 onFailure = { if (!current.cancelled) time.text = it.userMessage() },
             )
@@ -575,12 +592,39 @@ class PlayTest(private val activity: Activity) {
         val current = controller ?: return
         val before = total
         total = source.totalFrames
-        if (total == before) return
-        playhead = newPlayhead().also { it.update(current.state) }
-        timeline.setLength(total)
-        applyLoop()
-        showPosition()
-        if (total > before) summarise(source, current)
+        if (total != before) {
+            playhead = newPlayhead().also { it.update(current.state) }
+            timeline.setLength(total)
+            applyLoop()
+            showPosition()
+        }
+        // Again, when the summary at hand or on its way does not reach the real end
+        val have = summary
+        if (if (have == null) total > before else have.totalFrames != total) {
+            summarise(source, current)
+        } else {
+            saveSummary()
+        }
+    }
+
+    private val peakCache by lazy { PeakCache(File(activity.cacheDir, "peaks")) }
+    private var peakKey: String? = null
+    private var decodedWhole = false
+    private var summary: PeakData? = null
+
+    private fun identify(file: ParcelFileDescriptor): String? {
+        val modified = outcomeOf { Os.fstat(file.fileDescriptor).st_mtime }.fold({ it }, { 0L })
+        // Not closed: the descriptor is still to be read, and belongs to [file]
+        return fingerprint(FileInputStream(file.fileDescriptor).channel, modified)
+    }
+
+    /** Keeps the summary for next time, once it is known to be of the whole file. */
+    private fun saveSummary() {
+        if (!decodedWhole) return
+        val peaks = summary?.takeIf { it.totalFrames == total } ?: return
+        val key = peakKey ?: return
+        peakKey = null
+        thread(name = "peak-save") { peakCache.save(key, peaks) }
     }
 
     private fun newPlayhead() =
@@ -594,7 +638,12 @@ class PlayTest(private val activity: Activity) {
                 val started = System.nanoTime()
                 extractPeaks(source, { controller !== owner }, onPartial = ::show).fold(
                     onSuccess = {
-                        show(it)
+                        activity.runOnUiThread {
+                            if (controller !== owner) return@runOnUiThread
+                            timeline.peaks = it
+                            summary = it
+                            saveSummary()
+                        }
                         AppLog.i("Waveform", "Summary in ${(System.nanoTime() - started) / 1_000_000} ms")
                     },
                     onFailure = { if (controller === owner) AppLog.e("Waveform", "Summary failed", it.cause) },
@@ -605,7 +654,7 @@ class PlayTest(private val activity: Activity) {
         }
     }
 
-    private fun load(loaded: AudioSource) {
+    private fun load(loaded: AudioSource, key: String?, cached: PeakData?) {
         // The player and the waveform both read it
         val source = SharedSource(loaded)
         total = source.totalFrames
@@ -628,7 +677,16 @@ class PlayTest(private val activity: Activity) {
         seekResult.text = ""
         applyLoop()
         show(created.state)
-        summarise(source, created)
+        peakKey = key
+        decodedWhole = false
+        summary = cached?.takeIf { it.channels == source.format.channels }
+        if (summary == null) {
+            summarise(source, created)
+        } else {
+            timeline.peaks = summary
+            peakKey = null // nothing new to save
+            AppLog.i("Waveform", "Summary from the cache")
+        }
         listenForUnplugging(true)
         if (visible) startPlaying()
     }

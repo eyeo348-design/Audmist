@@ -41,5 +41,5 @@ fun extractPeaks(
             shown = System.nanoTime()
         }
     }
-    return Outcome.Success(if (builder.frames == announced) builder.build() else builder.snapshot())
+    return Outcome.Success(if (builder.frames == announced) builder.build() else builder.buildShorter())
 }

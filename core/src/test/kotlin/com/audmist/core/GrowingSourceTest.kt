@@ -75,8 +75,7 @@ class GrowingSourceTest {
 
             decoding.join()
             val peaks = (result as Outcome.Success).value
-            // A shorter sound loses at most the last part of 256 frames
-            assertEquals(if (length == 100_000L) length else length / 256 * 256, peaks.totalFrames)
+            assertEquals(length, peaks.totalFrames)
         }
     }
 

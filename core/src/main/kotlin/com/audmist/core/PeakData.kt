@@ -1,11 +1,21 @@
 package com.audmist.core
 
+import java.io.DataOutputStream
+import java.io.OutputStream
+import java.io.InputStream
+import java.io.DataInputStream
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 private const val BUCKET = 256 // frames summarised by one fine entry
-private const val GROUP = 256 // fine entries summarised by one coarse entry
+private const val STEP = 16 // entries of one level summarised by one of the next
+private const val LEVELS = 3 // 256, 4096 and 65536 frames an entry
+private const val MAGIC = 0x41504B31 // "APK1": change it whenever the layout does
+private const val HEADER = 16
+private const val ENTRY = 6 // minimum, maximum and loudness, 2 bytes each
+private const val SCALE = 32768f
 private const val CLIP = 0.9999f // the highest 16-bit sample is just under 1
 
 /** One column per pixel of a waveform. */
@@ -24,13 +34,15 @@ private class Level(size: Int) {
 
 /**
  * A small summary of a long sound, so its waveform can be drawn at any zoom
- * without reading the audio again. An hour of stereo takes about 16 MB.
+ * without reading the audio again. It keeps several resolutions, as Audacity
+ * does, so a column never adds up more than a few dozen entries. An hour of
+ * stereo takes about 16 MB in memory and 8 MB saved.
  */
 class PeakData private constructor(
     val channels: Int,
     val totalFrames: Long,
-    private val fine: Array<Level>,
-    private val coarse: Array<Level>,
+    /** One entry of levels[0] for each channel covers 256 frames. */
+    private val levels: List<Array<Level>>,
 ) {
     /**
      * Summarises [startFrame] until [endFrame] into [count] columns. Edges are
@@ -53,16 +65,21 @@ class PeakData private constructor(
             var power = 0.0
             var frames = 0L
             while (index < last) {
-                val grouped = index % GROUP == 0 && index + GROUP <= last
-                val level = if (grouped) coarse[channel] else fine[channel]
-                val at = if (grouped) index / GROUP else index
-                val width = if (grouped) BUCKET * GROUP else BUCKET
-                val covered = min(width.toLong(), totalFrames - index.toLong() * BUCKET)
+                // The coarsest entry that starts here and stays inside
+                var depth = 0
+                var width = 1
+                while (depth + 1 < LEVELS && index % (width * STEP) == 0 && index + width * STEP <= last) {
+                    depth++
+                    width *= STEP
+                }
+                val level = levels[depth][channel]
+                val at = index / width
+                val covered = min(width.toLong() * BUCKET, totalFrames - index.toLong() * BUCKET)
                 low = min(low, level.min[at])
                 high = max(high, level.max[at])
                 power += level.power[at].toDouble() * covered
                 frames += covered
-                index += if (grouped) GROUP else 1
+                index += width
             }
             result.min[column] = low
             result.max[column] = high
@@ -112,8 +129,13 @@ class PeakData private constructor(
 
         fun build(): PeakData {
             check(frames == totalFrames) { "Audio is missing: $frames of $totalFrames frames" }
+            return buildShorter()
+        }
+
+        /** For a sound that turned out shorter than announced: what came is all. */
+        fun buildShorter(): PeakData {
             if (filled > 0) close()
-            return summary(totalFrames, size)
+            return summary(channels, frames, fine, bucket)
         }
 
         /**
@@ -121,24 +143,83 @@ class PeakData private constructor(
          * being read: it ends where the last whole 256 frames do. Later [add]
          * calls do not change it.
          */
-        fun snapshot(): PeakData = summary(minOf(bucket.toLong() * BUCKET, totalFrames), bucket)
+        fun snapshot(): PeakData =
+            summary(channels, minOf(bucket.toLong() * BUCKET, totalFrames), fine, bucket)
+    }
 
-        private fun summary(length: Long, entries: Int): PeakData {
-            val coarse = Array(channels) { summarise(fine[it], length, entries) }
-            return PeakData(channels, length, fine, coarse)
+    /** Saves the finest level: the others are quickly made again from it. */
+    fun writeTo(stream: OutputStream) {
+        val out = DataOutputStream(stream.buffered())
+        out.writeInt(MAGIC)
+        out.writeInt(channels)
+        out.writeLong(totalFrames)
+        for (level in levels[0]) {
+            for (i in 0 until entriesFor(totalFrames)) {
+                out.writeShort(pack(level.min[i]))
+                out.writeShort(pack(level.max[i]))
+                out.writeShort(pack(sqrt(level.power[i])))
+            }
+        }
+        out.flush()
+    }
+
+    companion object {
+        /**
+         * Null when the [length] bytes of [stream] are not a whole summary
+         * written by [writeTo].
+         */
+        fun read(stream: InputStream, length: Long): PeakData? {
+            if (length < HEADER) return null
+            val data = DataInputStream(stream.buffered())
+            if (data.readInt() != MAGIC) return null
+            val channels = data.readInt()
+            val totalFrames = data.readLong()
+            if (channels !in 1..32 || totalFrames < 0 || totalFrames > Int.MAX_VALUE.toLong() * BUCKET) return null
+            val entries = entriesFor(totalFrames)
+            // Checked before anything that size is asked for
+            if (length - HEADER != entries.toLong() * channels * ENTRY) return null
+            val fine = Array(channels) {
+                val level = Level(entries)
+                for (i in 0 until entries) {
+                    level.min[i] = data.readShort() / SCALE
+                    level.max[i] = data.readShort() / SCALE
+                    val rms = data.readShort() / SCALE
+                    level.power[i] = rms * rms
+                }
+                level
+            }
+            return summary(channels, totalFrames, fine, entries)
         }
 
-        private fun summarise(level: Level, length: Long, entries: Int): Level {
-            val result = Level((entries + GROUP - 1) / GROUP)
+        private fun entriesFor(frames: Long) = ((frames + BUCKET - 1) / BUCKET).toInt()
+
+        // Heights past full scale are cut to it: the screen cuts them there too
+        private fun pack(value: Float) = (value * SCALE).roundToInt().coerceIn(-32768, 32767)
+
+        private fun summary(channels: Int, length: Long, fine: Array<Level>, entries: Int): PeakData {
+            val levels = mutableListOf(fine)
+            var count = entries
+            var width = BUCKET.toLong()
+            repeat(LEVELS - 1) {
+                val below = levels.last()
+                levels += Array(channels) { summarise(below[it], count, width, length) }
+                count = (count + STEP - 1) / STEP
+                width *= STEP
+            }
+            return PeakData(channels, length, levels)
+        }
+
+        /** Groups the first [entries] of a level whose entries cover [width] frames. */
+        private fun summarise(level: Level, entries: Int, width: Long, length: Long): Level {
+            val result = Level((entries + STEP - 1) / STEP)
             for (group in result.min.indices) {
-                val start = group * GROUP
-                val end = min(start + GROUP, entries)
+                val start = group * STEP
                 var low = level.min[start]
                 var high = level.max[start]
                 var power = 0.0
                 var covered = 0L
-                for (i in start until end) {
-                    val frames = min(BUCKET.toLong(), length - i.toLong() * BUCKET)
+                for (i in start until min(start + STEP, entries)) {
+                    val frames = min(width, length - i * width)
                     low = min(low, level.min[i])
                     high = max(high, level.max[i])
                     power += level.power[i].toDouble() * frames
