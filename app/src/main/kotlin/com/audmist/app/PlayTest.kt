@@ -60,7 +60,14 @@ private const val DELAY_KEY = "extra_delay_ms"
 class PlayTest(private val activity: Activity) {
     @Volatile
     private var controller: PlaybackController? = null
-    private val timeline = TimelineView(activity) { controller?.seek(it) }
+    private val timeline: TimelineView = TimelineView(
+        activity,
+        onSeek = { controller?.seek(it) },
+        onSelect = {
+            selection = it
+            applyLoop()
+        },
+    )
     private var total = 0L
     private var timebase = Timebase()
     private var opening: Opening? = null
@@ -224,6 +231,7 @@ class PlayTest(private val activity: Activity) {
                 "المدة ${timebase.format(it.length)}"
         } ?: "مفيش تحديد"
         timeline.selection = selection
+        timeline.looping = looping
         controller?.setLoop(if (looping) selection ?: FrameRange(0, total) else null)
     }
 
