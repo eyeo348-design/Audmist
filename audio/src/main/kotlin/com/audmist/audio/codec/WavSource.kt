@@ -4,6 +4,7 @@ import com.audmist.core.AppError
 import com.audmist.core.AudioBuffer
 import com.audmist.core.AudioFormat
 import com.audmist.core.AudioSource
+import com.audmist.core.Growth
 import com.audmist.core.Outcome
 import com.audmist.core.Samples
 import com.audmist.core.toAppError
@@ -34,9 +35,12 @@ private class WavInfo(
 internal class WavSource private constructor(
     private val channel: FileChannel,
     private val info: WavInfo,
+    /** Set while the file is still being written. */
+    private val growth: Growth?,
 ) : AudioSource {
     override val format = info.format
-    override val totalFrames = info.frames
+    override val totalFrames get() = growth?.total ?: info.frames
+    override val readyFrames get() = growth?.ready ?: info.frames
 
     private val frameSize = info.bytesPerSample * info.format.channels
     private var bytes = littleEndian(0)
@@ -47,7 +51,7 @@ internal class WavSource private constructor(
             require(startFrame >= 0) { "Negative position: $startFrame" }
             require(buffer.format == format) { "Buffer format differs from source format" }
 
-            val count = (totalFrames - startFrame).coerceIn(0L, buffer.capacity.toLong()).toInt()
+            val count = (readyFrames - startFrame).coerceIn(0L, buffer.capacity.toLong()).toInt()
             if (count > 0) {
                 val size = count * frameSize
                 if (bytes.capacity() < size) bytes = littleEndian(size)
@@ -84,8 +88,8 @@ internal class WavSource private constructor(
 
     companion object {
         /** On failure the channel is closed. */
-        fun open(channel: FileChannel): Outcome<AudioSource> = try {
-            Outcome.Success(WavSource(channel, parse(channel)))
+        fun open(channel: FileChannel, growth: Growth? = null): Outcome<AudioSource> = try {
+            Outcome.Success(WavSource(channel, parse(channel), growth))
         } catch (e: Exception) {
             runCatching { channel.close() }
             Outcome.Failure(if (e is WavException) e.error else e.toAppError())

@@ -12,6 +12,7 @@ class SharedSource(private val inner: AudioSource) : AudioSource {
 
     override val format get() = inner.format
     override val totalFrames get() = inner.totalFrames
+    override val readyFrames get() = inner.readyFrames
 
     override fun read(startFrame: Long, buffer: AudioBuffer): Outcome<Int> =
         lock.withLock { inner.read(startFrame, buffer) }

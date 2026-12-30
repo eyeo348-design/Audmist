@@ -31,20 +31,24 @@ class ImportedAudio(
  * decoded into [cache] by Android's codecs.
  *
  * [input] stays owned by the caller and may be closed as soon as this returns.
- * Slow: never call on the UI thread.
+ * Slow: never call on the UI thread. A long compressed file can be played
+ * before it is ready: [onPlayable] gets its source, on this thread, as soon as
+ * the start is decoded. That same source comes back in the result, and belongs
+ * to whoever got it, also when this then fails or is cancelled.
  */
 fun openAudio(
     input: ParcelFileDescriptor,
     cache: File,
     isCancelled: () -> Boolean = { false },
     onProgress: (Float) -> Unit = {},
+    onPlayable: ((AudioSource) -> Unit)? = null,
 ): Outcome<ImportedAudio> {
     // Fails loudly in testing rather than freezing the screen for a user
     check(Looper.myLooper() != Looper.getMainLooper()) { "openAudio on the UI thread" }
     // A duplicate, so that the source outlives [input]
     return outcomeOf { ParcelFileDescriptor.AutoCloseInputStream(input.dup()).channel }.flatMap { channel ->
         readDirectlyOrDecode(channel) {
-            decodeToWav(input.fileDescriptor, cache, isCancelled, onProgress)
+            decodeToWav(input.fileDescriptor, cache, isCancelled, onProgress, onPlayable)
         }
     }
 }

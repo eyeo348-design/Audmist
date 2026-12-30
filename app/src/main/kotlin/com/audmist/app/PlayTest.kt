@@ -265,6 +265,11 @@ class PlayTest(private val activity: Activity) {
         }
         looping = false
         applyLoop()
+        val source = loadedSource ?: return
+        if (source.readyFrames < source.totalFrames) {
+            seekResult.text = "استنى لما الملف يخلص تجهيز"
+            return
+        }
         startPlaying()
         if (current.state.status != PlaybackStatus.PLAYING) return
         seekTesting = true
@@ -399,6 +404,7 @@ class PlayTest(private val activity: Activity) {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
         addView(time)
+        addView(preparing)
         addView(flash)
         addView(controls)
     }
@@ -486,6 +492,8 @@ class PlayTest(private val activity: Activity) {
         opening?.cancelled = true
         controller?.close()
         controller = null
+        loadedSource = null
+        preparing.text = ""
         timeline.show(null)
         PlaybackService.update(activity, null)
         PlaybackService.commands = null
@@ -507,9 +515,32 @@ class PlayTest(private val activity: Activity) {
 
     private fun open(uri: Uri, current: Opening) {
         val wav = File.createTempFile("play", ".wav", activity.cacheDir)
+        val started = System.nanoTime()
+        var handedOut: AudioSource? = null
+        var percent = -1
+
+        fun progress(done: Float) {
+            val now = (done * 100).toInt()
+            if (now == percent) return
+            percent = now
+            activity.runOnUiThread {
+                if (current.cancelled) return@runOnUiThread
+                if (loadedSource == null) time.text = "جاري التجهيز... $now%"
+                else preparing.text = "بيجهز باقي الملف... $now%"
+            }
+        }
+
+        fun playable(source: AudioSource) {
+            handedOut = source
+            AppLog.i("PlayTest", "Playable after ${(System.nanoTime() - started) / 1_000_000} ms")
+            activity.runOnUiThread { if (current.cancelled) source.close() else load(source) }
+        }
+
         val result = try {
             outcomeOf { activity.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open file") }
-                .flatMap { file -> file.use { openAudio(it, wav, { current.cancelled }) } }
+                .flatMap { file ->
+                    file.use { openAudio(it, wav, { current.cancelled }, ::progress, ::playable) }
+                }
         } catch (e: CancellationException) {
             return
         } finally {
@@ -517,6 +548,14 @@ class PlayTest(private val activity: Activity) {
             wav.delete()
         }
         activity.runOnUiThread {
+            if (handedOut != null) {
+                // Already playing: only the exact length is new
+                if (!current.cancelled) {
+                    completeLength()
+                    preparing.text = result.fold({ "" }, { "الملف اتقرا لحد هنا بس: ${it.userMessage()}" })
+                }
+                return@runOnUiThread
+            }
             result.fold(
                 onSuccess = { audio ->
                     if (current.cancelled) audio.source.close() else load(audio.source)
@@ -525,6 +564,26 @@ class PlayTest(private val activity: Activity) {
             )
         }
     }
+
+    private var loadedSource: AudioSource? = null
+    private val preparing = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
+
+    /** The decoding ended: the estimated length gives way to the real one. */
+    private fun completeLength() {
+        val source = loadedSource ?: return
+        val current = controller ?: return
+        val before = total
+        total = source.totalFrames
+        if (total == before) return
+        playhead = newPlayhead().also { it.update(current.state) }
+        timeline.setLength(total)
+        applyLoop()
+        showPosition()
+        if (total > before) summarise(source, current)
+    }
+
+    private fun newPlayhead() =
+        Playhead(timebase.sampleRate, total) { delayMillis * timebase.sampleRate / 1000L }
 
     /** Draws the waveform bit by bit while the sound already plays. */
     private fun summarise(source: AudioSource, owner: PlaybackController) {
@@ -550,7 +609,9 @@ class PlayTest(private val activity: Activity) {
         val source = SharedSource(loaded)
         total = source.totalFrames
         timebase = Timebase(source.format.sampleRate)
-        playhead = Playhead(timebase.sampleRate, total) { delayMillis * timebase.sampleRate / 1000L }
+        loadedSource = source
+        preparing.text = ""
+        playhead = newPlayhead()
         flash.visibility = if (checkingSync) View.INVISIBLE else View.GONE
         showDelay()
         controls.visibility = View.VISIBLE

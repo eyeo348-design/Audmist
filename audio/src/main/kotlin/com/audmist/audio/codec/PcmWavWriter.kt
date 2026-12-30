@@ -20,6 +20,12 @@ internal class PcmWavWriter(
     private val isFloat: Boolean,
 ) {
     private var dataSize = 0L
+    private var onDisk = 0L
+    private val frameSize = channels * if (isFloat) 4 else 2
+
+    /** Frames handed over so far, and those a reader of the file can see. */
+    val frames get() = dataSize / frameSize
+    val readableFrames get() = onDisk / frameSize
 
     // Decoders hand out tiny blocks: collect them and write to disk in large ones
     private val pending = ByteBuffer.allocateDirect(BUFFER_SIZE)
@@ -33,7 +39,7 @@ internal class PcmWavWriter(
         dataSize += pcm.remaining()
         if (pcm.remaining() > pending.remaining()) flush()
         if (pcm.remaining() > pending.capacity()) {
-            while (pcm.hasRemaining()) channel.write(pcm)
+            while (pcm.hasRemaining()) onDisk += channel.write(pcm)
         } else {
             pending.put(pcm)
         }
@@ -47,7 +53,7 @@ internal class PcmWavWriter(
 
     private fun flush() {
         pending.flip()
-        while (pending.hasRemaining()) channel.write(pending)
+        while (pending.hasRemaining()) onDisk += channel.write(pending)
         pending.clear()
     }
 

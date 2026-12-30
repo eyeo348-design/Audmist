@@ -58,7 +58,14 @@ internal class ReadAhead(
         var next = from
         while (!closed) {
             val block = free.poll(WAIT_MS, TimeUnit.MILLISECONDS) ?: continue
-            if (next >= end) next = loopStart ?: break
+            if (next >= minOf(end, source.totalFrames)) next = loopStart ?: break
+            // Caught up with a decoding still under way: wait for it
+            while (!closed && source.readyFrames < minOf(next + block.capacity, source.totalFrames)) {
+                Thread.sleep(WAIT_MS)
+            }
+            if (closed) break
+            // The length was only an estimate, and the sound ended sooner
+            if (next >= source.totalFrames) next = loopStart ?: break
             val result = outcomeOf { source.read(next, block) }.flatMap { it }
             val error = (result as? Outcome.Failure)?.error
                 ?: if (block.frames == 0) AppError.CorruptedData() else null
@@ -66,7 +73,7 @@ internal class ReadAhead(
                 ready.add(Item(error = error))
                 return
             }
-            block.frames = minOf(block.frames.toLong(), end - next).toInt()
+            block.frames = minOf(block.frames.toLong(), end - next).coerceAtLeast(0).toInt()
             next += block.frames
             ready.add(Item(block))
         }

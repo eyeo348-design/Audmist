@@ -33,6 +33,7 @@ internal object MediaCodecDecoder {
         destination: File,
         isCancelled: () -> Boolean,
         onProgress: (Float) -> Unit,
+        playable: Playable? = null,
     ): Outcome<Decoded> {
         val temp = File(destination.path + ".tmp")
         val started = System.nanoTime()
@@ -52,7 +53,7 @@ internal object MediaCodecDecoder {
                     extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
                 } ?: unsupported()
                 extractor.selectTrack(track)
-                decodeTrack(extractor, extractor.getTrackFormat(track), temp, isCancelled, onProgress)
+                decodeTrack(extractor, extractor.getTrackFormat(track), temp, isCancelled, onProgress, playable)
                     .let { (duration, read, write) ->
                         declaredUs = duration
                         readNanos = read
@@ -71,7 +72,9 @@ internal object MediaCodecDecoder {
             AppLog.e("Decoder", "Decoding failed", e)
             Outcome.Failure(e.asDecodeError())
         } finally {
+            // An open file stays readable after this
             temp.delete()
+            playable?.stop()
         }
     }
 
@@ -90,6 +93,7 @@ internal object MediaCodecDecoder {
         output: File,
         isCancelled: () -> Boolean,
         onProgress: (Float) -> Unit,
+        playable: Playable?,
     ): Triple<Long, Long, Long> { // declared length, time reading, time writing
         var writeNanos = 0L
         val mime = format.getString(MediaFormat.KEY_MIME) ?: unsupported()
@@ -171,6 +175,9 @@ internal object MediaCodecDecoder {
                                 val writeStarted = System.nanoTime()
                                 target.write(buffer)
                                 writeNanos += System.nanoTime() - writeStarted
+                                layout?.let { (rate, _, _) ->
+                                    playable?.written(output, target, rate, duration * rate / 1_000_000)
+                                }
                                 if (duration > 0) {
                                     onProgress((info.presentationTimeUs.toFloat() / duration).coerceIn(0f, 1f))
                                 }
@@ -198,7 +205,9 @@ internal object MediaCodecDecoder {
                     }
                 }
                 val finishStarted = System.nanoTime()
-                (writer ?: throw DecodeException(AppError.CorruptedData())).finish()
+                val written = writer ?: throw DecodeException(AppError.CorruptedData())
+                written.finish()
+                playable?.finish(written.frames)
                 writeNanos += System.nanoTime() - finishStarted
             }
         } finally {

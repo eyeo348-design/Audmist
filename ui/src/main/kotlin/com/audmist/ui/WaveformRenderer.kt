@@ -150,13 +150,15 @@ internal class WaveformRenderer(private val density: Float, private val redraw: 
 
     /** Reads the samples on screen and some to each side, unless already there. */
     private fun request(grid: ColumnGrid, total: Long) {
-        val from = grid.startFrame.coerceAtMost(total)
-        val to = grid.endFrame.coerceAtMost(total)
-        if (loading || window?.covers(from, to) == true) return
         val reading = source ?: return
+        // Only what has been decoded so far
+        val readable = minOf(total, reading.readyFrames)
+        val from = grid.startFrame.coerceAtMost(readable)
+        val to = grid.endFrame.coerceAtMost(readable)
+        if (loading || window?.covers(from, to) == true) return
         val margin = grid.endFrame - grid.startFrame
         val start = (from - margin).coerceAtLeast(0)
-        val length = (minOf(to + margin, total) - start).toInt()
+        val length = (minOf(to + margin, readable) - start).toInt()
         if (length <= 0) return
         loading = true
         thread(name = "waveform-samples") {

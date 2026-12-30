@@ -104,7 +104,8 @@ class PlaybackController(
     @Synchronized
     fun seek(frame: Long) {
         if (closed) return
-        val target = frame.coerceIn(0, source.totalFrames)
+        // Not past what has been decoded
+        val target = frame.coerceIn(0, source.readyFrames)
         anchor = target
         val wasPlaying = state.status == PlaybackStatus.PLAYING
         end()

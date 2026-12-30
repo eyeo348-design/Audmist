@@ -92,6 +92,13 @@ class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(
         return waveform.amplitude.toInt()
     }
 
+    /** For a length that was an estimate and is now known; the zoom stays. */
+    fun setLength(totalFrames: Long) {
+        total = totalFrames
+        viewport = viewport?.within(total, width.toFloat())
+        invalidate()
+    }
+
     /** [source] must be safe to read while the player reads it too. Null empties. */
     fun show(source: AudioSource?) {
         total = source?.totalFrames ?: 0

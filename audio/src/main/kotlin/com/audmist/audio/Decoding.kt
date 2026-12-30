@@ -1,6 +1,8 @@
 package com.audmist.audio
 
 import com.audmist.audio.codec.MediaCodecDecoder
+import com.audmist.audio.codec.Playable
+import com.audmist.core.AudioSource
 import com.audmist.core.AudioSource
 import com.audmist.core.Outcome
 import com.audmist.core.flatMap
@@ -17,13 +19,18 @@ internal fun decodeToWav(
     destination: File,
     isCancelled: () -> Boolean = { false },
     onProgress: (Float) -> Unit = {},
-): Outcome<ImportedAudio> =
-    MediaCodecDecoder.decode(input, destination, isCancelled, onProgress).flatMap { decoded ->
-        openWav(destination).map {
+    onPlayable: ((AudioSource) -> Unit)? = null,
+): Outcome<ImportedAudio> {
+    val playable = onPlayable?.let { Playable(it) }
+    return MediaCodecDecoder.decode(input, destination, isCancelled, onProgress, playable).flatMap { decoded ->
+        // The one already handed out, when there is one: it may be playing
+        val opened = playable?.source?.let { Outcome.Success(it) } ?: openWav(destination)
+        opened.map {
             val cut = looksCut(decoded.declaredUs, it.totalFrames, it.format.sampleRate)
             ImportedAudio(it, wasDecoded = true, isIncomplete = cut, timings = decoded.timings)
         }
     }
+}
 
 /**
  * Whether clearly less audio came out than the file claims to hold. Some formats

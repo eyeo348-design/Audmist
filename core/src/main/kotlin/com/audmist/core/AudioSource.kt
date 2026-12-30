@@ -12,8 +12,14 @@ import java.io.Closeable
 interface AudioSource : Closeable {
     val format: AudioFormat
 
-    /** Length in frames. */
+    /** Length in frames. An estimate while the sound is still being decoded. */
     val totalFrames: Long
+
+    /**
+     * How far it can be read now. Less than [totalFrames] only while the sound
+     * is still being decoded; readers wait for the rest.
+     */
+    val readyFrames: Long get() = totalFrames
 
     /**
      * Fills [buffer] from [startFrame] and sets [AudioBuffer.frames].
