@@ -18,6 +18,7 @@ import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import com.audmist.audio.OutputWatch
 import com.audmist.audio.PlaybackFocus
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
@@ -25,6 +26,7 @@ import com.audmist.core.AppLog
 import com.audmist.core.AudioSource
 import com.audmist.core.ClickSource
 import com.audmist.core.FrameRange
+import com.audmist.core.OutputKind
 import com.audmist.core.PlaybackController
 import com.audmist.core.PlaybackState
 import com.audmist.core.PlaybackStatus
@@ -63,7 +65,9 @@ class PlayTest(private val activity: Activity) {
     private var looping = false
 
     private val preferences by lazy { activity.getSharedPreferences("playback", Context.MODE_PRIVATE) }
-    private var delayMillis = 0
+    private var output = OutputKind.SPEAKER
+    private val delays = mutableMapOf<OutputKind, Int>()
+    private val delayMillis get() = delays[output] ?: 0
 
     /** Lights up as each beep of the sync check should be heard. */
     private val flash = TextView(activity).apply {
@@ -78,9 +82,9 @@ class PlayTest(private val activity: Activity) {
     init {
         // The first read of the settings goes to disk
         thread(name = "settings") {
-            val saved = preferences.getInt(DELAY_KEY, 0)
+            val saved = OutputKind.entries.associateWith { preferences.getInt(delayKey(it), 0) }
             activity.runOnUiThread {
-                delayMillis = saved
+                delays.putAll(saved)
                 showDelay()
             }
         }
@@ -248,14 +252,23 @@ class PlayTest(private val activity: Activity) {
     }
 
     private fun changeDelay(millis: Int) {
-        delayMillis = (delayMillis + millis).coerceIn(-200, 500)
-        preferences.edit().putInt(DELAY_KEY, delayMillis).apply()
+        val changed = (delayMillis + millis).coerceIn(-200, 500)
+        delays[output] = changed
+        preferences.edit().putInt(delayKey(output), changed).apply()
         showDelay()
     }
 
     private fun showDelay() {
-        delayLabel.text = "تأخير إضافي للسماعة: $delayMillis ms"
+        val name = when (output) {
+            OutputKind.SPEAKER -> "سماعة الموبايل"
+            OutputKind.WIRED -> "سماعة سلك"
+            OutputKind.BLUETOOTH -> "بلوتوث"
+        }
+        delayLabel.text = "الخرج: $name — تأخير إضافي: $delayMillis ms"
     }
+
+    private fun delayKey(kind: OutputKind) =
+        if (kind == OutputKind.SPEAKER) DELAY_KEY else "${DELAY_KEY}_${kind.name}"
 
     private fun jumpButton(label: String, jump: (PlaybackController) -> Unit) = Button(activity).apply {
         text = label
@@ -355,11 +368,17 @@ class PlayTest(private val activity: Activity) {
             // Also during a call: it must not come back on the speaker afterwards
             focus.release()
             resumeOnStart = false
-            controller?.pause()
+            val current = controller ?: return
+            if (current.state.status != PlaybackStatus.PLAYING) return
+            current.pause()
+            // Back a second: that part was heard while pulling the plug
+            current.rewind(timebase.sampleRate.toLong())
+            Toast.makeText(context, "السماعة اتفصلت، وقفت التشغيل", Toast.LENGTH_SHORT).show()
         }
     }
 
     private var listening = false
+    private var outputs: OutputWatch? = null
 
     /** For as long as something is loaded, even behind a call screen. */
     private fun listenForUnplugging(on: Boolean) {
@@ -367,8 +386,14 @@ class PlayTest(private val activity: Activity) {
         listening = on
         if (on) {
             activity.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+            outputs = OutputWatch(activity) {
+                output = it
+                showDelay()
+            }
         } else {
             activity.unregisterReceiver(unplugged)
+            outputs?.close()
+            outputs = null
         }
     }
 
