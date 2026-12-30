@@ -28,7 +28,7 @@ interface AudioOutput : Closeable {
 }
 
 private const val BLOCK = 2048
-private const val AHEAD = 8 // blocks read before they are needed, about a third of a second
+private const val AHEAD = 24 // blocks read before they are needed, about a second
 
 /**
  * The exact position being heard once [played] frames have left the output, when

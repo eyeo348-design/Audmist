@@ -3,6 +3,7 @@ package com.audmist.audio
 import android.media.AudioAttributes
 import android.media.AudioTimestamp
 import android.media.AudioTrack
+import android.os.Process
 import com.audmist.core.AppError
 import com.audmist.core.AppLog
 import com.audmist.core.AudioBuffer
@@ -87,7 +88,15 @@ private class TrackOutput(override val format: AudioFormat) : AudioOutput {
             reported
         }
 
+    private var feeder: Thread? = null
+
     override fun write(buffer: AudioBuffer): Outcome<Unit> {
+        // Whoever feeds the speaker goes before everything else in the app:
+        // on a slow phone a decoding beside it would otherwise cause gaps
+        if (feeder !== Thread.currentThread()) {
+            feeder = Thread.currentThread()
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        }
         require(buffer.format == format) { "Buffer format differs from output format" }
         require(buffer.frames * format.channels <= interleaved.size) { "Block too large" }
         buffer.writeInterleaved(interleaved)

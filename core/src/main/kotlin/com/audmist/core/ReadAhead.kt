@@ -35,7 +35,8 @@ internal class ReadAhead(
 
     init {
         repeat(blocks) { free.add(AudioBuffer(source.format, blockFrames)) }
-        worker = thread(name = "read-ahead") { fill() }
+        // Ahead of a decoding or a summary running beside it
+        worker = thread(name = "read-ahead", priority = Thread.MAX_PRIORITY) { fill() }
     }
 
     /** Waits for the next item. Null once [isStopped]. */
