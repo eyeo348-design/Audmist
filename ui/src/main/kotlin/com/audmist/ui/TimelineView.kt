@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
@@ -15,6 +16,8 @@ import com.audmist.core.FrameRange
 import com.audmist.core.rulerLabel
 import com.audmist.core.minorTicks
 import com.audmist.core.edgeAt
+import com.audmist.core.edgeScroll
+import com.audmist.core.snapped
 import com.audmist.core.dragged
 import com.audmist.core.Edge
 import com.audmist.core.PROJECT_SAMPLE_RATE
@@ -31,13 +34,14 @@ import com.audmist.core.within
 import com.audmist.core.zoomLimits
 import kotlin.math.abs
 
-private enum class Gesture { NONE, TAP, PAN, SCRUB, EDGE, ZOOM }
+private enum class Gesture { NONE, TAP, PAN, SCRUB, SELECT, EDGE, ZOOM }
 
 /**
  * The timeline: a ruler, the waveform, the selection and the playhead. A tap goes there, a
  * double tap zooms in there, a drag scrolls, two fingers zoom, and a drag along the ruler slides the
- * playhead, as in BandLab; dragging an end of the selection on the ruler moves
- * it, as the loop edges of Audacity, and [onSelect] gets the new one. Left is the start in every language.
+ * playhead, as in BandLab. Holding a finger still and then dragging selects;
+ * either end of the selection can then be dragged, and [onSelect] gets the
+ * result. Left is the start in every language.
  */
 class TimelineView(
     context: Context,
@@ -57,6 +61,10 @@ class TimelineView(
     private var lastX = 0f
     private var scrubbed: Long? = null
     private var edge = Edge.START
+    /** An end of the selection under the finger, taken if it moves sideways. */
+    private var grabbable: Edge? = null
+    private var anchor = 0L
+    private var before: FrameRange? = null
     private val handle = Path()
     private var tappedAt = 0L
     private var tappedX = 0f
@@ -183,6 +191,32 @@ class TimelineView(
         setMeasuredDimension(MeasureSpec.getSize(widthSpec), (200 * density).toInt())
     }
 
+    /** A finger that stays put starts selecting. */
+    private val hold = Runnable {
+        val view = current() ?: return@Runnable
+        if (gesture != Gesture.TAP) return@Runnable
+        gesture = Gesture.SELECT
+        keepTouch()
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        anchor = snap(view, lastX, listOf(0, playhead, total))
+        selection = FrameRange(anchor)
+    }
+
+    /** Scrolls while a selecting finger rests at the side of the screen. */
+    private val autoScroll = object : Runnable {
+        override fun run() {
+            val view = viewport ?: return
+            if (gesture != Gesture.SELECT && gesture != Gesture.EDGE) return
+            val by = edgeScroll(lastX, width.toFloat(), 32 * density, 12 * density)
+            if (by != 0f) {
+                viewport = view.scrolledBy(by).within(total, width.toFloat())
+                drag(viewport ?: return, lastX)
+                invalidate()
+            }
+            postOnAnimation(this)
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val view = current() ?: return false
@@ -192,20 +226,24 @@ class TimelineView(
             MotionEvent.ACTION_DOWN -> {
                 downX = x
                 lastX = x
-                gesture = if (event.y < rulerHeight) Gesture.SCRUB else Gesture.TAP
-                if (gesture == Gesture.SCRUB) {
-                    keepTouch()
-                    val held = selection?.let { view.edgeAt(it, x, 16 * density) }
-                    if (held != null) {
-                        gesture = Gesture.EDGE
-                        edge = held
-                    } else {
-                        scrubbed = view.seekTarget(x, total)
-                    }
+                before = selection
+                grabbable = selection?.let { view.edgeAt(it, x, 16 * density) }
+                val onRuler = event.y < rulerHeight
+                gesture = when {
+                    !onRuler -> Gesture.TAP
+                    grabbable != null -> Gesture.EDGE
+                    else -> Gesture.SCRUB
                 }
+                if (onRuler) keepTouch()
+                if (gesture == Gesture.SCRUB) scrubbed = view.seekTarget(x, total)
+                if (gesture == Gesture.EDGE) startEdge()
+                if (gesture == Gesture.TAP) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
+                // A second finger means zooming: a half made selection is dropped
+                if (gesture == Gesture.SELECT || gesture == Gesture.EDGE) selection = before
+                removeCallbacks(hold)
                 gesture = Gesture.ZOOM
                 scrubbed = null
                 keepTouch()
@@ -213,20 +251,34 @@ class TimelineView(
 
             MotionEvent.ACTION_MOVE -> {
                 if (gesture == Gesture.TAP && abs(x - downX) > slop) {
-                    gesture = Gesture.PAN
+                    removeCallbacks(hold)
                     keepTouch()
+                    val held = grabbable
+                    if (held != null) {
+                        edge = held
+                        gesture = Gesture.EDGE
+                        startEdge()
+                    } else {
+                        gesture = Gesture.PAN
+                    }
                 }
-                if (gesture == Gesture.PAN) {
-                    viewport = view.scrolledBy(lastX - x).within(total, width.toFloat())
+                when (gesture) {
+                    Gesture.PAN -> viewport = view.scrolledBy(lastX - x).within(total, width.toFloat())
+                    Gesture.SCRUB -> scrubbed = view.seekTarget(x, total)
+                    // Not before the finger moves: a touch alone changes nothing
+                    Gesture.SELECT, Gesture.EDGE -> if (x != lastX) {
+                        drag(view, x)
+                        if (gesture == Gesture.SELECT) {
+                            removeCallbacks(autoScroll)
+                            postOnAnimation(autoScroll)
+                        }
+                    }
+                    else -> Unit
                 }
-                if (gesture == Gesture.SCRUB) scrubbed = view.seekTarget(x, total)
-                // Not before the finger moves: a touch alone changes nothing
-                if (gesture == Gesture.EDGE && x != lastX) dragEdge(view, x)
                 lastX = x
             }
 
             MotionEvent.ACTION_UP -> {
-                if (gesture == Gesture.EDGE) selection?.let(onSelect)
                 // One seek when the finger lifts, not one for every pixel
                 if (gesture == Gesture.TAP || gesture == Gesture.SCRUB) {
                     val target = view.seekTarget(x, total)
@@ -235,25 +287,50 @@ class TimelineView(
                     performClick()
                     if (gesture == Gesture.TAP) doubleTap(event.eventTime, x)
                 }
-                gesture = Gesture.NONE
-                scrubbed = null
+                release()
             }
 
             // The page took the touch to scroll up or down
-            MotionEvent.ACTION_CANCEL -> {
-                if (gesture == Gesture.EDGE) selection?.let(onSelect)
-                gesture = Gesture.NONE
-                scrubbed = null
-            }
+            MotionEvent.ACTION_CANCEL -> release()
         }
         invalidate()
         return true
     }
 
-    private fun dragEdge(view: Viewport, x: Float) {
-        val range = selection ?: return
-        selection = range.dragged(edge, view.seekTarget(x, total), total, timebase.sampleRate / 100L)
+    private fun startEdge() {
+        grabbable?.let { edge = it }
+        removeCallbacks(autoScroll)
+        postOnAnimation(autoScroll)
     }
+
+    private fun release() {
+        removeCallbacks(hold)
+        removeCallbacks(autoScroll)
+        if (gesture == Gesture.SELECT || gesture == Gesture.EDGE) {
+            val range = selection
+            // Too short to be meant: the old selection stays
+            if (range == null || range.length < timebase.sampleRate / 100) {
+                selection = before
+            } else if (range != before) {
+                onSelect(range)
+            }
+        }
+        gesture = Gesture.NONE
+        scrubbed = null
+    }
+
+    private fun drag(view: Viewport, x: Float) {
+        val range = selection ?: return
+        if (gesture == Gesture.SELECT) {
+            selection = FrameRange.between(anchor, snap(view, x, listOf(0, playhead, total)))
+        } else {
+            val to = snap(view, x, listOf(playhead))
+            selection = range.dragged(edge, to, total, timebase.sampleRate / 100L)
+        }
+    }
+
+    private fun snap(view: Viewport, x: Float, targets: List<Long>): Long =
+        view.snapped(x, targets, 6 * density, total)
 
     private fun doubleTap(time: Long, x: Float) {
         val again = time - tappedAt < ViewConfiguration.getDoubleTapTimeout() && abs(x - tappedX) < slop * 3
@@ -285,8 +362,23 @@ class TimelineView(
         drawRuler(canvas, view, wide)
         drawSpan(canvas, view, wide, tall)
 
+        drawEdges(canvas, view, tall)
         drawPlayhead(canvas, view, tall)
         drawFingerTime(canvas, view, wide)
+    }
+
+    /** The ends of the selection, with a grip in the middle to take hold of. */
+    private fun drawEdges(canvas: Canvas, view: Viewport, tall: Float) {
+        val range = selection ?: return
+        paint.color = Color.rgb(150, 200, 255)
+        paint.strokeWidth = 2 * density
+        val middle = (rulerHeight + tall) / 2
+        for (frame in listOf(range.start, range.end)) {
+            val x = view.xOf(frame)
+            canvas.drawLine(x, rulerHeight, x, tall, paint)
+            canvas.drawRoundRect(x - 5 * density, middle - 16 * density, x + 5 * density, middle + 16 * density,
+                5 * density, 5 * density, paint)
+        }
     }
 
     /** A line with a grip on the ruler. */
@@ -306,12 +398,17 @@ class TimelineView(
 
     /** The exact time under a dragging finger, shown where the finger does not hide it. */
     private fun drawFingerTime(canvas: Canvas, view: Viewport, wide: Float) {
+        val range = selection
         val frame = when (gesture) {
             Gesture.SCRUB -> scrubbed
-            Gesture.EDGE -> selection?.let { if (edge == Edge.START) it.start else it.end }
+            Gesture.SELECT -> range?.let { if (it.start == anchor) it.end else it.start }
+            Gesture.EDGE -> range?.let { if (edge == Edge.START) it.start else it.end }
             else -> null
         } ?: return
-        val text = timebase.format(frame)
+        // While selecting, also how long it has become
+        val selecting = gesture == Gesture.SELECT || gesture == Gesture.EDGE
+        val length = range?.takeIf { selecting }?.let { "  (${timebase.format(it.length)})" } ?: ""
+        val text = timebase.format(frame) + length
         val pad = 6 * density
         val size = paint.textSize
         paint.textSize = 16 * density

@@ -64,7 +64,7 @@ class PlayTest(private val activity: Activity) {
     private val timeline: TimelineView = TimelineView(
         activity,
         onSeek = { controller?.seek(it) },
-        onSelect = { selections.set(Selection(it)) },
+        onSelect = { selections.set(selections.current.copy(range = it)) },
     )
     private var total = 0L
     private var timebase = Timebase()
