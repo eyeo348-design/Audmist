@@ -24,6 +24,17 @@ fun Viewport.within(totalFrames: Long, width: Float): Viewport {
     return Viewport(start.coerceAtMost(last), zoom)
 }
 
+/**
+ * [range] filling the screen with a little room each side, as "zoom to
+ * selection" does in Audacity.
+ */
+fun showing(range: FrameRange, totalFrames: Long, width: Float): Viewport {
+    val wide = maxOf(width, 1f)
+    val zoom = (range.length * 1.1 / wide).coerceIn(zoomLimits(totalFrames, width))
+    val middle = range.start + range.length / 2.0
+    return Viewport((middle - wide / 2 * zoom).coerceAtLeast(0.0), zoom).within(totalFrames, width)
+}
+
 /** The sample to go to for a touch at [x]. */
 fun Viewport.seekTarget(x: Float, totalFrames: Long): Long = frameAt(x).coerceAtMost(totalFrames)
 

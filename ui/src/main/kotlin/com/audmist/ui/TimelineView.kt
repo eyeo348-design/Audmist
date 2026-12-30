@@ -18,6 +18,7 @@ import com.audmist.core.Viewport
 import com.audmist.core.following
 import com.audmist.core.rulerStep
 import com.audmist.core.seekTarget
+import com.audmist.core.showing
 import com.audmist.core.shows
 import com.audmist.core.wholeSound
 import com.audmist.core.within
@@ -28,7 +29,7 @@ private enum class Gesture { NONE, TAP, PAN, SCRUB, ZOOM }
 
 /**
  * The timeline: a ruler, the waveform, the selection and the playhead. A tap goes there, a
- * drag scrolls, two fingers zoom, and a drag along the ruler slides the
+ * double tap zooms in there, a drag scrolls, two fingers zoom, and a drag along the ruler slides the
  * playhead, as in BandLab. Left is the start in every language.
  */
 class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(context) {
@@ -44,6 +45,8 @@ class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(
     private var downX = 0f
     private var lastX = 0f
     private var scrubbed: Long? = null
+    private var tappedAt = 0L
+    private var tappedX = 0f
 
     var playhead = 0L
         set(value) {
@@ -108,6 +111,22 @@ class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(
         playhead = 0
         selection = null
         invalidate()
+    }
+
+    /** Switches the height between as it is and decibels; true for decibels. */
+    fun toggleDecibels(): Boolean {
+        waveform.decibels = !waveform.decibels
+        invalidate()
+        return waveform.decibels
+    }
+
+    /** Fills the screen with the selection; false when there is none. */
+    fun zoomToSelection(): Boolean {
+        val range = selection ?: return false
+        if (width == 0) return false
+        viewport = showing(range, total, width.toFloat())
+        invalidate()
+        return true
     }
 
     /** Zooms around the playhead when it is in sight, else around the middle. */
@@ -185,6 +204,7 @@ class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(
                     onSeek(target)
                     playhead = target
                     performClick()
+                    if (gesture == Gesture.TAP) doubleTap(event.eventTime, x)
                 }
                 gesture = Gesture.NONE
                 scrubbed = null
@@ -198,6 +218,13 @@ class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(
         }
         invalidate()
         return true
+    }
+
+    private fun doubleTap(time: Long, x: Float) {
+        val again = time - tappedAt < ViewConfiguration.getDoubleTapTimeout() && abs(x - tappedX) < slop * 3
+        if (again) zoom(4f, x)
+        tappedAt = if (again) 0 else time
+        tappedX = x
     }
 
     private fun keepTouch() {
@@ -221,11 +248,20 @@ class TimelineView(context: Context, private val onSeek: (Long) -> Unit) : View(
 
         waveform.draw(canvas, view, width, rulerHeight, tall, scrubbed ?: playhead, total)
         drawRuler(canvas, view, wide)
+        drawSpan(canvas, view, wide, tall)
 
         val x = view.xOf(scrubbed ?: playhead)
         paint.color = Color.rgb(255, 196, 0)
         paint.strokeWidth = 2 * density
         canvas.drawLine(x, 0f, x, tall, paint)
+    }
+
+    /** How much of the sound is on screen, to know how close the zoom is. */
+    private fun drawSpan(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {
+        val span = (view.framesPerPixel * wide).toLong().coerceAtMost(total)
+        val text = if (span < timebase.sampleRate / 100) "$span smp" else timebase.format(span)
+        paint.color = Color.argb(200, 255, 255, 255)
+        canvas.drawText("↔ $text", wide - paint.measureText("↔ $text") - 4 * density, tall - 4 * density, paint)
     }
 
     private fun drawRuler(canvas: Canvas, view: Viewport, wide: Float) {

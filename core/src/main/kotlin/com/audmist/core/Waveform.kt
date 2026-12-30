@@ -1,6 +1,8 @@
 package com.audmist.core
 
+import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.log10
 import kotlin.math.sqrt
 
 /*
@@ -9,6 +11,24 @@ import kotlin.math.sqrt
 
 /** Below this many frames a pixel, the summary is too coarse: draw the samples. */
 const val SAMPLES_BELOW = 256.0
+
+private const val FLOOR_DB = 60f
+
+/**
+ * Where a sample of [value] is drawn, from -1 at the bottom to 1 at the top.
+ * In decibels quiet sound keeps a visible height (the dB view of Audacity);
+ * below -60 dB is flat.
+ */
+fun drawnHeight(value: Float, magnification: Float, decibels: Boolean): Float {
+    val shown = if (!decibels) {
+        value
+    } else {
+        val loudness = abs(value)
+        val height = if (loudness <= 0f) 0f else (1 + 20 * log10(loudness) / FLOOR_DB).coerceAtLeast(0f)
+        if (value < 0) -height else height
+    }
+    return (shown * magnification).coerceIn(-1f, 1f)
+}
 
 /**
  * The stretch the columns of a screen [width] pixels wide cover. It starts on a

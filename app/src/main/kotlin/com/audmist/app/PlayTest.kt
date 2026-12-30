@@ -340,6 +340,22 @@ class PlayTest(private val activity: Activity) {
                 setOnClickListener { text = "ارتفاع ×${timeline.nextAmplitude()}" }
             }, third)
         })
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
+                text = "تكبير التحديد"
+                setOnClickListener {
+                    if (!timeline.zoomToSelection()) {
+                        Toast.makeText(activity, "حدد جزء الأول", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }, half)
+            addView(Button(activity).apply {
+                text = "عرض dB: لا"
+                setOnClickListener { text = if (timeline.toggleDecibels()) "عرض dB: نعم" else "عرض dB: لا" }
+            }, half)
+        })
         addView(seek)
         addView(meter)
         // Fine steps, as the arrow keys give on a computer

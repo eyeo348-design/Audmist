@@ -12,6 +12,7 @@ import com.audmist.core.SAMPLES_BELOW
 import com.audmist.core.SampleWindow
 import com.audmist.core.Viewport
 import com.audmist.core.WaveColumns
+import com.audmist.core.drawnHeight
 import kotlin.concurrent.thread
 
 private val PLAYED = Color.rgb(64, 140, 220)
@@ -37,6 +38,9 @@ internal class WaveformRenderer(private val density: Float, private val redraw: 
 
     /** How much the height is magnified, to see quiet sound. */
     var amplitude = 1f
+
+    /** Heights in decibels instead of as they are. */
+    var decibels = false
 
     private val paint = Paint()
     private var lines = FloatArray(0)
@@ -64,7 +68,10 @@ internal class WaveformRenderer(private val density: Float, private val redraw: 
         val close = view.framesPerPixel < SAMPLES_BELOW
         val grid = ColumnGrid(view, width)
         if (close) request(grid, total)
-        val samples = window.takeIf { close }
+        // Only when they cover the screen: a part would leave the rest flat.
+        // Until then the summary stands in.
+        val end = minOf(grid.endFrame, total)
+        val samples = window?.takeIf { close && it.covers(grid.startFrame.coerceAtMost(end), end) }
 
         if (samples != null && view.framesPerPixel < 1) {
             drawSamples(canvas, view, samples, width, top, lane)
@@ -81,7 +88,7 @@ internal class WaveformRenderer(private val density: Float, private val redraw: 
             val middle = top + lane * (c + 0.5f)
             val half = lane / 2 - density
             val data = columns[c]
-            fun y(value: Float) = middle - (value * amplitude).coerceIn(-1f, 1f) * half
+            fun y(value: Float) = middle - drawnHeight(value, amplitude, decibels) * half
 
             val split = minOf(playedColumns, knownColumns)
             paint.color = PLAYED
@@ -121,7 +128,7 @@ internal class WaveformRenderer(private val density: Float, private val redraw: 
         for (c in 0 until samples.channels) {
             val middle = top + lane * (c + 0.5f)
             val half = lane / 2 - density
-            fun y(frame: Long) = middle - (samples.at(c, frame) * amplitude).coerceIn(-1f, 1f) * half
+            fun y(frame: Long) = middle - drawnHeight(samples.at(c, frame), amplitude, decibels) * half
             paint.color = AHEAD
             for (frame in first until last - 1) {
                 canvas.drawLine(view.xOf(frame), y(frame), view.xOf(frame + 1), y(frame + 1), paint)
@@ -153,10 +160,14 @@ internal class WaveformRenderer(private val density: Float, private val redraw: 
         val reading = source ?: return
         // Only what has been decoded so far
         val readable = minOf(total, reading.readyFrames)
+        // Read well past the screen, and again before reaching the edge of what
+        // was read, so that playing close in does not outrun it
+        val margin = maxOf(grid.endFrame - grid.startFrame, reading.format.sampleRate.toLong())
         val from = grid.startFrame.coerceAtMost(readable)
         val to = grid.endFrame.coerceAtMost(readable)
-        if (loading || window?.covers(from, to) == true) return
-        val margin = grid.endFrame - grid.startFrame
+        val soonFrom = (from - margin / 2).coerceAtLeast(0)
+        val soonTo = minOf(to + margin / 2, readable)
+        if (loading || window?.covers(soonFrom, soonTo) == true) return
         val start = (from - margin).coerceAtLeast(0)
         val length = (minOf(to + margin, readable) - start).toInt()
         if (length <= 0) return
