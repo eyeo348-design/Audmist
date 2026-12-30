@@ -85,6 +85,21 @@ class PlaybackController(
     @Synchronized
     fun skip(frames: Long) = seek(state.position + frames)
 
+    /**
+     * Steps back a little while paused, so that nothing is missed after an
+     * interruption. Stop still returns to where playing started, and a loop is
+     * not left.
+     */
+    @Synchronized
+    fun rewind(frames: Long) {
+        if (closed || state.status != PlaybackStatus.PAUSED) return
+        val position = state.position
+        val first = state.loop?.takeIf { position in it }?.start ?: 0
+        val target = (position - frames).coerceAtLeast(first)
+        end()
+        publish(state.copy(position = target))
+    }
+
     /** Playing carries on from the new place; paused or stopped just moves there. */
     @Synchronized
     fun seek(frame: Long) {

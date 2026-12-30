@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import com.audmist.audio.PlaybackFocus
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
@@ -109,9 +110,23 @@ class PlayTest(private val activity: Activity) {
     private val focus = PlaybackFocus(
         activity,
         pause = { controller?.pause() },
-        // Never start making noise from behind another screen
-        resume = { if (visible) controller?.play() else resumeOnStart = true },
+        resume = {
+            // A second again: the last words were probably lost under the ringing
+            controller?.rewind(timebase.sampleRate.toLong())
+            // Never start making noise from behind another screen
+            if (visible) startPlaying() else resumeOnStart = true
+        },
     )
+
+    /** Asks for the speaker first, so that nothing is heard over a call. */
+    private fun startPlaying() {
+        val current = controller ?: return
+        if (focus.acquire()) {
+            current.play()
+        } else {
+            Toast.makeText(activity, "الصوت مشغول دلوقتي (مكالمة؟)", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     /** The preparing of one file, so that a newer pick can cancel it. */
     private class Opening {
@@ -155,12 +170,15 @@ class PlayTest(private val activity: Activity) {
     private val playButton = Button(activity).apply {
         setOnClickListener {
             val current = controller ?: return@setOnClickListener
-            if (current.state.status == PlaybackStatus.PLAYING) current.pause() else current.play()
+            if (current.state.status == PlaybackStatus.PLAYING) current.pause() else startPlaying()
         }
     }
     private val stopButton = Button(activity).apply {
         text = "إيقاف"
-        setOnClickListener { controller?.stop() }
+        setOnClickListener {
+            resumeOnStart = false
+            controller?.stop()
+        }
     }
     private val loopButton = Button(activity).apply {
         setOnClickListener {
@@ -334,16 +352,31 @@ class PlayTest(private val activity: Activity) {
     /** Headphones pulled out: pause rather than surprise everyone from the speaker. */
     private val unplugged = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            // Also during a call: it must not come back on the speaker afterwards
+            focus.release()
+            resumeOnStart = false
             controller?.pause()
+        }
+    }
+
+    private var listening = false
+
+    /** For as long as something is loaded, even behind a call screen. */
+    private fun listenForUnplugging(on: Boolean) {
+        if (on == listening) return
+        listening = on
+        if (on) {
+            activity.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        } else {
+            activity.unregisterReceiver(unplugged)
         }
     }
 
     fun onStart() {
         visible = true
-        activity.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         if (resumeOnStart) {
             resumeOnStart = false
-            controller?.play()
+            startPlaying()
         }
     }
 
@@ -351,7 +384,6 @@ class PlayTest(private val activity: Activity) {
     fun onStop() {
         visible = false
         controller?.pause()
-        activity.unregisterReceiver(unplugged)
     }
 
     fun close() {
@@ -360,6 +392,7 @@ class PlayTest(private val activity: Activity) {
         controller = null
         resumeOnStart = false
         focus.release()
+        listenForUnplugging(false)
     }
 
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -412,7 +445,8 @@ class PlayTest(private val activity: Activity) {
         timeline.show(total, timebase.sampleRate)
         applyLoop()
         show(created.state)
-        if (visible) created.play()
+        listenForUnplugging(true)
+        if (visible) startPlaying()
     }
 
     private fun clock(position: Long) = "${timebase.format(position)} / ${timebase.format(total)}"

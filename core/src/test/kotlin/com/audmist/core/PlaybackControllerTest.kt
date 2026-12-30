@@ -233,6 +233,23 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun rewindingAfterAnInterruptionKeepsTheStartAndTheLoop() {
+        controller.setLoop(FrameRange(1000, 9000))
+        controller.seek(2000)
+        controller.play()
+        step(4048)
+        controller.pause()
+
+        controller.rewind(500)
+        assertEquals(3548L, controller.state.position)
+        controller.rewind(5000)
+        assertEquals(1000L, controller.state.position)
+
+        controller.stop()
+        assertEquals(2000L, controller.state.position)
+    }
+
+    @Test
     fun failureToOpenIsReported() {
         val broken = PlaybackController(source, { Outcome.Failure(AppError.Io()) })
 
