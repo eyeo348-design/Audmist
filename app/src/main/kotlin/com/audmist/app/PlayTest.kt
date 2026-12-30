@@ -57,7 +57,6 @@ class PlayTest(private val activity: Activity) {
     private var opening: Opening? = null
     private var visible = false
     private var dragging = false
-    private var resumeOnStart = false
     private var playhead: Playhead? = null
     private var ticking = false
     private var checkingSync = false
@@ -117,8 +116,8 @@ class PlayTest(private val activity: Activity) {
         resume = {
             // A second again: the last words were probably lost under the ringing
             controller?.rewind(timebase.sampleRate.toLong())
-            // Never start making noise from behind another screen
-            if (visible) startPlaying() else resumeOnStart = true
+            // Behind a call screen too: the service keeps us allowed to play
+            startPlaying()
         },
     )
 
@@ -180,7 +179,6 @@ class PlayTest(private val activity: Activity) {
     private val stopButton = Button(activity).apply {
         text = "إيقاف"
         setOnClickListener {
-            resumeOnStart = false
             controller?.stop()
         }
     }
@@ -367,7 +365,6 @@ class PlayTest(private val activity: Activity) {
         override fun onReceive(context: Context, intent: Intent) {
             // Also during a call: it must not come back on the speaker afterwards
             focus.release()
-            resumeOnStart = false
             val current = controller ?: return
             if (current.state.status != PlaybackStatus.PLAYING) return
             current.pause()
@@ -399,23 +396,55 @@ class PlayTest(private val activity: Activity) {
 
     fun onStart() {
         visible = true
-        if (resumeOnStart) {
-            resumeOnStart = false
-            startPlaying()
+        // The line stopped moving while nobody could see it
+        controller?.state?.let(::show)
+    }
+
+    /** Screen off or another app in front: the sound carries on. */
+    fun onStop() {
+        visible = false
+        if (controller?.state?.status == PlaybackStatus.PLAYING) AppLog.i("PlayTest", "Playing out of sight")
+    }
+
+    /** The buttons of the lock screen, the notification and the headset. */
+    private val remote = object : PlaybackService.Commands {
+        override fun play() = startPlaying()
+
+        override fun pause() {
+            // Paused by hand: nothing may bring it back by itself
+            focus.release()
+            controller?.pause()
+        }
+
+        override fun stop() {
+            focus.release()
+            controller?.stop()
+        }
+
+        override fun skip(seconds: Int) {
+            controller?.skip(seconds.toLong() * timebase.sampleRate)
+        }
+
+        override fun seekTo(millis: Long) {
+            controller?.seek(millis * timebase.sampleRate / 1000)
         }
     }
 
-    /** Playing in the background comes with its own service later. */
-    fun onStop() {
-        visible = false
-        controller?.pause()
+    private fun report(state: PlaybackState) {
+        val now = if (state.status == PlaybackStatus.STOPPED) null else PlaybackService.Now(
+            playing = state.status == PlaybackStatus.PLAYING,
+            positionMillis = state.position * 1000 / timebase.sampleRate,
+            durationMillis = total * 1000 / timebase.sampleRate,
+        )
+        PlaybackService.update(activity, now)
     }
 
     fun close() {
         opening?.cancelled = true
         controller?.close()
         controller = null
-        resumeOnStart = false
+        PlaybackService.update(activity, null)
+        PlaybackService.commands = null
         focus.release()
         listenForUnplugging(false)
     }
@@ -465,6 +494,7 @@ class PlayTest(private val activity: Activity) {
             activity.runOnUiThread { if (controller === created) show(state) }
         }
         controller = created
+        PlaybackService.commands = remote
         selection = null
         looping = false
         timeline.show(total, timebase.sampleRate)
@@ -488,6 +518,7 @@ class PlayTest(private val activity: Activity) {
         val decibels = Samples.toDecibels(state.peak).coerceIn(METER_FLOOR_DB, 0f)
         meter.progress = ((1 - decibels / METER_FLOOR_DB) * 100).toInt()
         playhead?.update(state)
+        report(state)
         state.error?.let {
             AppLog.e("PlayTest", "Playback failed", it.cause)
             time.text = it.userMessage()

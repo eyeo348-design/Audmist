@@ -152,6 +152,9 @@ private class TrackOutput(override val format: AudioFormat) : AudioOutput {
     @Synchronized
     override fun close() {
         if (released) return
+        // Each underrun is a gap that could be heard; one at the very end is normal
+        val seconds = writtenFrames / format.sampleRate
+        AppLog.i("Output", "Closed after $seconds s, ${track.underrunCount} underruns")
         stop()
         released = true
         track.release()
