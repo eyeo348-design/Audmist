@@ -116,7 +116,8 @@ class PlaybackTest {
         }
         play(long, output, isStopped = { stopped })
 
-        assertTrue("${long.reads} reads", long.reads in 1..8)
+        // Eight blocks ahead, plus one refilled after the block that was written
+        assertTrue("${long.reads} reads", long.reads in 1..9)
         assertTrue(Thread.getAllStackTraces().keys.none { it.name == "read-ahead" && it.isAlive })
     }
 
