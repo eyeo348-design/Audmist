@@ -24,3 +24,9 @@ dependencies {
     implementation(project(":core"))
     testImplementation(libs.junit)
 }
+
+// A test that hangs must fail by name, not hold the build for hours
+tasks.withType<Test>().configureEach {
+    timeout.set(java.time.Duration.ofMinutes(3))
+    testLogging { events("started", "failed") }
+}
