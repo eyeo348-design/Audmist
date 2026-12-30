@@ -18,6 +18,7 @@ class WaveformTest {
     @Test
     fun columnsFromSamplesAreExact() {
         val buffer = AudioBuffer(format, 4)
+        buffer.frames = 4
         floatArrayOf(0.5f, -0.5f, 0.25f, 1f).copyInto(buffer.channel(0))
         val window = SampleWindow(100, buffer)
 
@@ -33,13 +34,15 @@ class WaveformTest {
         val source = MemoryAudioSource(format, FloatArray(100_000) { 0.5f })
         val seen = mutableListOf<PeakData>()
 
-        extractPeaks(source, partialEveryNanos = 0, onPartial = { seen += it })
+        val whole = extractPeaks(source, partialEveryNanos = 0, onPartial = { seen += it })
 
         val first = seen.first()
         assertEquals(16_384L, first.totalFrames)
         val columns = first.columns(0, 0, 32_768, 2)
         assertEquals(0.5f, columns.max[0], 0f)
         assertEquals(0f, columns.max[1], 0f)
-        assertEquals(100_000L, seen.last().totalFrames)
+        // Parts end on whole buckets of 256 frames; the result has the rest
+        assertEquals(99_840L, seen.last().totalFrames)
+        assertEquals(100_000L, (whole as Outcome.Success).value.totalFrames)
     }
 }
