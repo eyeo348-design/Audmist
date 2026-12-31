@@ -712,9 +712,9 @@ class PlayTest(private val activity: Activity) {
         val zoomOut = Tool("−") { timeline.zoom(0.5f) }
         val whole = Tool("الكل") { timeline.showAll() }
         val zoomIn = Tool("+") { timeline.zoom(2f) }
-        val paste = Tool("📋 لصق") { paste() }
-        val fadeIn = Tool("◢ Fade In") { fadeSelection(isIn = true) }
-        val fadeOut = Tool("Fade Out ◣") { fadeSelection(isIn = false) }
+        val paste = BarTool("📋", "لصق", "يلصق آخر جزء اتنسخ") { paste() }
+        val fadeIn = BarTool("◢", "Fade In", "الصوت يعلى بالتدريج") { fadeSelection(isIn = true) }
+        val fadeOut = BarTool("◣", "Fade Out", "الصوت يوطى بالتدريج") { fadeSelection(isIn = false) }
         LandscapeEditor(
             activity, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
             playButton, loopButton,
@@ -733,28 +733,39 @@ class PlayTest(private val activity: Activity) {
                 whole,
                 zoomIn,
             ),
-            plain = listOf(
-                paste,
-                Tool("➕ ملف") { chooseInsert() },
-                Tool("➕ سكوت") { insertSilence() },
-                Tool("⇤ Trim") { trim(start = true) },
-                Tool("Trim ⇥") { trim(start = false) },
-                fadeIn,
-                fadeOut,
-                Tool("تحديد الكل") { if (controller != null) selections.set(selections.current.all(total)) },
-                Tool("📑 العلامات") { showMarkers() },
+            plain = ToolSet(
+                pinned = BarTool("⛶", "تحديد الكل", "يحدد الملف كله") {
+                    if (controller != null) selections.set(selections.current.all(total))
+                },
+                groups = listOf(
+                    listOf(paste),
+                    listOf(
+                        BarTool("🎵", "إضافة ملف", "يدخل ملف صوت عند المؤشر") { chooseInsert() },
+                        BarTool("🔈", "إضافة سكوت", "يدخل ثانية سكوت عند المؤشر") { insertSilence() },
+                    ),
+                    listOf(
+                        BarTool("⇤", "قص البداية", "يشيل كل اللي قبل المؤشر") { trim(start = true) },
+                        BarTool("⇥", "قص النهاية", "يشيل كل اللي بعد المؤشر") { trim(start = false) },
+                    ),
+                    listOf(fadeIn, fadeOut),
+                    listOf(BarTool("📑", "العلامات", "قائمة العلامات") { showMarkers() }),
+                ),
             ),
-            selecting = listOf(
-                Tool("✂ Crop") { crop() },
-                Tool("🗑 حذف") { deleteSelection() },
-                Tool("⧉ نسخ") { copySelection() },
-                paste,
-                Tool("🔇 إسكات") { silenceSelection() },
-                Tool("🔊 Gain") { askForGain() },
-                fadeIn,
-                fadeOut,
-                Tool("🔍 التحديد") { timeline.zoomToSelection() },
-                Tool("✕ التحديد") { selections.clear() },
+            selecting = ToolSet(
+                pinned = BarTool("✕", "إلغاء", "يلغي التحديد") { selections.clear() },
+                groups = listOf(
+                    listOf(
+                        BarTool("✂", "Crop", "يسيب المحدد بس") { crop() },
+                        BarTool("🗑", "حذف", "يمسح المحدد") { deleteSelection() },
+                    ),
+                    listOf(BarTool("⧉", "نسخ", "ينسخ المحدد") { copySelection() }, paste),
+                    listOf(
+                        BarTool("🔇", "إسكات", "يخلي المحدد سكوت") { silenceSelection() },
+                        BarTool("🔊", "Gain", "يعلي أو يوطي المحدد") { askForGain() },
+                    ),
+                    listOf(fadeIn, fadeOut),
+                    listOf(BarTool("🔍", "تكبير", "يملى الشاشة بالمحدد") { timeline.zoomToSelection() }),
+                ),
             ),
         )
     }
