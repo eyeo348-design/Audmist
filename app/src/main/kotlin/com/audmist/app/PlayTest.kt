@@ -32,6 +32,7 @@ import com.audmist.core.Outcome
 import com.audmist.core.edit
 import com.audmist.core.cropTo
 import com.audmist.core.delete
+import com.audmist.core.healed
 import com.audmist.core.Clipboard
 import com.audmist.core.Clip
 import com.audmist.core.Source
@@ -441,6 +442,10 @@ class PlayTest(private val activity: Activity) {
             addView(Button(activity).apply {
                 text = "تراجع ↶"
                 setOnClickListener { undo(redo = false) }
+            }, half)
+            addView(Button(activity).apply {
+                text = "📜 السجل"
+                setOnClickListener { showHistory() }
             }, half)
             addView(Button(activity).apply {
                 text = "إعادة ↷"
@@ -914,7 +919,7 @@ class PlayTest(private val activity: Activity) {
             toast("ده الملف كله، سيب منه حاجة")
             return
         }
-        val changed = change("Delete") { delete(range, tracks.map { it.id }.toSet(), ripple = true) }
+        val changed = change("حذف") { delete(range, tracks.map { it.id }.toSet(), ripple = true) }
         // A second before the join, so that play lets it be heard at once
         if (changed) controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
     }
@@ -927,7 +932,7 @@ class PlayTest(private val activity: Activity) {
             return
         }
         val chosen = selections.current
-        if (!change("Silence") { silence(range, tracks.map { it.id }.toSet()) }) return
+        if (!change("إسكات") { silence(range, tracks.map { it.id }.toSet()) }) return
         selections.set(chosen)
         controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
     }
@@ -957,7 +962,7 @@ class PlayTest(private val activity: Activity) {
             toast("انسخ جزء الأول")
             return
         }
-        put(copied, "Paste")
+        put(copied, "لصق")
     }
 
     /** A second of silence, to leave room or to take a breath. */
@@ -966,7 +971,7 @@ class PlayTest(private val activity: Activity) {
         val source = document.state.sources.firstOrNull { it.file == ORIGINAL } ?: return
         val length = minOf(timebase.sampleRate.toLong(), source.frames)
         val quiet = Clip(0, source.id, FrameRange(0, length), 0, isSilent = true)
-        put(Clipboard(length, listOf(quiet), listOf(source)), "Insert silence")
+        put(Clipboard(length, listOf(quiet), listOf(source)), "إدراج سكوت")
     }
 
     /* Another file in the middle of this one */
@@ -1023,7 +1028,7 @@ class PlayTest(private val activity: Activity) {
                                     val length = source.totalFrames
                                     val entry = Source(0, file, "insert", format.sampleRate, format.channels, length)
                                     val clips = listOf(Clip(0, 0, FrameRange(0, length), 0))
-                                    put(Clipboard(length, clips, listOf(entry)), "Insert", insertAt)
+                                    put(Clipboard(length, clips, listOf(entry)), "إدراج ملف", insertAt)
                                 }
                             },
                             onFailure = {
@@ -1081,7 +1086,7 @@ class PlayTest(private val activity: Activity) {
         val document = document() ?: return false
         val before = document.state
         val length = timebase.format(total)
-        val result = document.execute(edit(label, change = how))
+        val result = document.execute(edit(label) { how().healed() })
         if (result is Outcome.Failure) {
             toast(result.error.userMessage())
             return false
@@ -1094,6 +1099,27 @@ class PlayTest(private val activity: Activity) {
         val now = timebase.format(total)
         toast(if (now == length) "تم، والطول زي ما هو" else "الطول بقى $now بدل $length")
         return true
+    }
+
+    /** Every step so far. Picking one goes there; the later ones stay until a new edit. */
+    private fun showHistory() {
+        val document = history
+        if (document == null || document.labels.isEmpty()) {
+            toast("لسه معملتش أي تعديل")
+            return
+        }
+        val steps = listOf("الملف الأصلي") + document.labels.mapIndexed { index, label -> "${index + 1}. $label" }
+        AlertDialog.Builder(activity)
+            .setTitle("سجل التعديلات")
+            .setSingleChoiceItems(steps.toTypedArray(), document.position) { dialog, step ->
+                dialog.dismiss()
+                // Another file may have been opened meanwhile
+                if (history !== document || step == document.position) return@setSingleChoiceItems
+                document.jumpTo(step)
+                showEdit()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
     }
 
     private fun undo(redo: Boolean) {
@@ -1116,6 +1142,7 @@ class PlayTest(private val activity: Activity) {
         // The untouched file needs no list
         val untouched = clips.size == 1 && !clips[0].isSilent && files[clips[0].sourceId] == ORIGINAL && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
         present(if (untouched) source.borrowed() else ClipsSource(source.format, clips) { other(it)?.first ?: source })
+        timeline.cuts = clips.drop(1).map { it.position }
         timeline.peaks = if (untouched) whole else whole.arranged(clips) { other(it)?.second ?: whole }
     }
 

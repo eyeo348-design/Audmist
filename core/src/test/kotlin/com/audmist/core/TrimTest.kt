@@ -143,6 +143,21 @@ class TrimTest {
     }
 
     @Test
+    fun onlyRealCutsStayInTheList() {
+        val project = Project("p", original.format.sampleRate)
+            .addSource("media/a", "a", original.format.sampleRate, original.format.channels, original.totalFrames)
+            .addTrack("1")
+        val added = project.addClip(project.tracks[0].id, project.sources[0].id, 0)
+        val track = added.tracks[0].id
+
+        val split = added.split(track, 50).split(track, 100)
+        assertEquals(added.tracks[0].clips, split.healed().tracks[0].clips)
+
+        val cut = split.delete(FrameRange(50, 100), setOf(track), ripple = true).healed()
+        assertEquals(listOf(0L, 50L), cut.tracks[0].clips.map { it.position })
+    }
+
+    @Test
     fun closingTheEditLeavesTheOriginalOpen() {
         ClipsSource(original, cropped(0, 10)).close()
         original.borrowed().close()

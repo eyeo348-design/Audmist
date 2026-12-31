@@ -96,6 +96,31 @@ fun Project.silence(range: FrameRange, trackIds: Set<Long>): Project {
     )
 }
 
+/**
+ * Joins clips that together are one unbroken stretch of their source, so the
+ * list stays short and only real cuts are left in it.
+ */
+fun Project.healed(): Project {
+    fun Clip.continuedBy(next: Clip) = end == next.position && sourceId == next.sourceId &&
+        range.end == next.range.start && gainDb == next.gainDb && isSilent == next.isSilent &&
+        fadeOut == 0L && next.fadeIn == 0L && extras == next.extras
+    return copy(
+        tracks = tracks.map { track ->
+            val joined = mutableListOf<Clip>()
+            for (clip in track.clips) {
+                val last = joined.lastOrNull()
+                if (last != null && last.continuedBy(clip)) {
+                    joined[joined.lastIndex] =
+                        last.copy(range = FrameRange(last.range.start, clip.range.end), fadeOut = clip.fadeOut)
+                } else {
+                    joined += clip
+                }
+            }
+            track.copy(clips = joined)
+        },
+    )
+}
+
 fun Project.copyOf(trackId: Long, range: FrameRange): Clipboard {
     val clips = requireTrack(trackId).clips.mapNotNull { clip ->
         val start = maxOf(clip.position, range.start)

@@ -89,6 +89,13 @@ class TimelineView(
             invalidate()
         }
 
+    /** Where the edits joined the sound: drawn, and caught by a finger. */
+    var cuts: List<Long> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var selection: FrameRange? = null
         set(value) {
             field = value
@@ -145,6 +152,7 @@ class TimelineView(
         viewport = null
         playhead = 0
         selection = null
+        cuts = emptyList()
         invalidate()
     }
 
@@ -205,7 +213,7 @@ class TimelineView(
         gesture = Gesture.SELECT
         keepTouch()
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        anchor = snap(view, lastX, listOf(0, playhead, total))
+        anchor = snap(view, lastX, listOf(0, playhead, total) + cuts)
         selection = FrameRange(anchor)
     }
 
@@ -361,9 +369,9 @@ class TimelineView(
     private fun drag(view: Viewport, x: Float) {
         val range = selection ?: return
         if (gesture == Gesture.SELECT) {
-            selection = FrameRange.between(anchor, snap(view, x, listOf(0, playhead, total)))
+            selection = FrameRange.between(anchor, snap(view, x, listOf(0, playhead, total) + cuts))
         } else {
-            val to = snap(view, x, listOf(playhead))
+            val to = snap(view, x, listOf(playhead) + cuts)
             selection = range.dragged(edge, to, total, timebase.sampleRate / 100L)
         }
     }
@@ -398,12 +406,22 @@ class TimelineView(
         }
 
         waveform.draw(canvas, view, width, rulerHeight, tall, scrubbed ?: playhead, total)
+        drawCuts(canvas, view, wide, tall)
         drawRuler(canvas, view, wide)
         drawSpan(canvas, view, wide, tall)
 
         drawEdges(canvas, view, tall)
         drawPlayhead(canvas, view, tall)
         drawFingerTime(canvas, view, wide)
+    }
+
+    private fun drawCuts(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {
+        paint.color = Color.argb(150, 255, 255, 255)
+        paint.strokeWidth = density
+        for (cut in cuts) {
+            val x = view.xOf(cut)
+            if (x in 0f..wide) canvas.drawLine(x, rulerHeight, x, tall, paint)
+        }
     }
 
     /** The ends of the selection, with a grip in the middle to take hold of. */
