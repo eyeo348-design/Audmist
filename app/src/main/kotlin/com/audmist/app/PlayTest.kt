@@ -31,6 +31,7 @@ import com.audmist.core.FrameRange
 import com.audmist.core.Outcome
 import com.audmist.core.edit
 import com.audmist.core.cropTo
+import com.audmist.core.delete
 import com.audmist.core.borrowed
 import com.audmist.core.Project
 import com.audmist.core.History
@@ -447,6 +448,10 @@ class PlayTest(private val activity: Activity) {
                 setOnClickListener { trim(start = false) }
             }, third)
         })
+        addView(Button(activity).apply {
+            text = "🗑 حذف المحدد"
+            setOnClickListener { deleteSelection() }
+        })
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -844,25 +849,49 @@ class PlayTest(private val activity: Activity) {
         keep(if (start) FrameRange(position, total) else FrameRange(0, position), "Trim")
     }
 
+    /** Takes the selection out and closes the gap, as the Delete of Audacity. */
+    private fun deleteSelection() {
+        val range = selection
+        if (range == null) {
+            toast("حدد الجزء اللي عايز تحذفه الأول")
+            return
+        }
+        if (range.start <= 0 && range.end >= total) {
+            toast("ده الملف كله، سيب منه حاجة")
+            return
+        }
+        val changed = change("Delete") { delete(range, tracks.map { it.id }.toSet(), ripple = true) }
+        // A second before the join, so that play lets it be heard at once
+        if (changed) controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
+    }
+
     private fun keep(range: FrameRange, label: String) {
-        val source = original ?: return
+        change(label) { cropTo(range, tracks.map { it.id }.toSet()) }
+    }
+
+    /** One step that can be undone. False when nothing changed. */
+    private fun change(label: String, how: Project.() -> Project): Boolean {
+        val source = original ?: return false
         // The edit needs the real length and the whole waveform
         if (!decodingOver || summary?.totalFrames != source.totalFrames) {
             toast("استنى لما الملف يخلص تجهيز")
-            return
+            return false
         }
         val document = history ?: documentOf(source).also { history = it }
         val before = document.state
         val length = timebase.format(total)
-        val result = document.execute(edit(label) { cropTo(range, tracks.map { it.id }.toSet()) })
-        when {
-            result is Outcome.Failure -> toast(result.error.userMessage())
-            document.state == before -> toast("التحديد هو الملف كله")
-            else -> {
-                showEdit()
-                toast("الطول بقى ${timebase.format(total)} بدل $length")
-            }
+        val result = document.execute(edit(label, change = how))
+        if (result is Outcome.Failure) {
+            toast(result.error.userMessage())
+            return false
         }
+        if (document.state == before) {
+            toast("مفيش حاجة اتغيرت")
+            return false
+        }
+        showEdit()
+        toast("الطول بقى ${timebase.format(total)} بدل $length")
+        return true
     }
 
     private fun undo(redo: Boolean) {

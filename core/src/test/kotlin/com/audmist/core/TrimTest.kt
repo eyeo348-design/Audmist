@@ -54,6 +54,25 @@ class TrimTest {
     }
 
     @Test
+    fun deletingTheMiddleJoinsTheTwoSides() {
+        val whole = cropped(0, 10)
+        val clips = listOf(
+            whole[0].copy(range = FrameRange(0, 3)),
+            whole[0].copy(id = 99, position = 3, range = FrameRange(7, 10)),
+        )
+        val project = Project("p", original.format.sampleRate)
+            .addSource("media/a", "a", original.format.sampleRate, original.format.channels, original.totalFrames)
+            .addTrack("1")
+        val added = project.addClip(project.tracks[0].id, project.sources[0].id, 0)
+        val cut = added.delete(FrameRange(3, 7), setOf(added.tracks[0].id), ripple = true)
+        val source = ClipsSource(original, cut.tracks[0].clips)
+
+        assertEquals(original.totalFrames - 4, source.totalFrames)
+        val expected = read(ClipsSource(original, clips), 0, 6)
+        assertArrayEquals(expected, read(source, 0, 6), 0f)
+    }
+
+    @Test
     fun closingTheEditLeavesTheOriginalOpen() {
         ClipsSource(original, cropped(0, 10)).close()
         original.borrowed().close()
