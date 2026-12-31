@@ -811,6 +811,7 @@ class PlayTest(private val activity: Activity) {
         if (wide == turned) return
         turned = wide
         timeline.centred = wide
+        fitTime(wide)
         if (wide) {
             landscape.showTools(selection != null)
             landscape.attach()
@@ -820,6 +821,16 @@ class PlayTest(private val activity: Activity) {
             page?.visibility = View.VISIBLE
         }
         showSystemBars(!wide)
+    }
+
+    /** The time takes one small line on its side, and its full form upright. */
+    private fun fitTime(wide: Boolean) {
+        time.isSingleLine = wide
+        time.textSize = if (wide) 13f else 14f
+        time.textDirection = View.TEXT_DIRECTION_LTR
+        if (wide) time.setPadding(0, 0, 0, 0) else time.setPadding(24, 8, 24, 8)
+        // Also while paused, when nothing else would write it again
+        showPosition()
     }
 
     /** A dialog or leaving the app brings the bars back: hide them again. */
@@ -1761,7 +1772,8 @@ class PlayTest(private val activity: Activity) {
                 position % timebase.sampleRate < timebase.sampleRate / 8
             flash.visibility = if (lit) View.VISIBLE else View.INVISIBLE
         }
-        time.text = "${clock(position)}\nعينة $position — دوس للانتقال"
+        // On its side the bar is short: the time alone, on one line
+        time.text = if (turned) clock(position) else "${clock(position)}\nعينة $position — دوس للانتقال"
         timeline.playhead = position
         seek.progress = if (total > 0) (position * seek.max / total).toInt() else 0
     }
