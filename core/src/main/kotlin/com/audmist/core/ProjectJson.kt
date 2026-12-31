@@ -2,6 +2,7 @@ package com.audmist.core
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -118,9 +119,7 @@ object ProjectJson {
             ("silence" to "الإسكات").takeIf { clips.any { it.isSilent } },
             ("gain" to "تغيير مستوى الصوت").takeIf { clips.any { it.gainDb != 0f } },
         )
-        val ours = setOf("silence", "gain")
-        val kept = project.extras["requires"]?.let { json.parseToJsonElement(it) as? JsonArray }.orEmpty()
-            .filter { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.content !in ours }
+        val kept = foreignRequirements(project.extras)
         if (used.isEmpty() && kept.isEmpty()) return
         put("requires", buildJsonArray {
             kept.forEach { add(it) }
@@ -169,6 +168,17 @@ object ProjectJson {
         Outcome.Failure(AppError.CorruptedData(e))
     }
 
+    private fun foreignRequirements(extras: Map<String, String>): List<JsonElement> =
+        extras["requires"]?.let { json.parseToJsonElement(it) as? JsonArray }.orEmpty()
+            .filter { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.content !in SUPPORTED }
+
+    /** What this app can play is worked out again at each save: only the rest is carried. */
+    private fun withoutOwnRequirements(extras: Map<String, String>): Map<String, String> {
+        if ("requires" !in extras) return extras
+        val kept = foreignRequirements(extras)
+        return if (kept.isEmpty()) extras - "requires" else extras + ("requires" to JsonArray(kept).toString())
+    }
+
     /** The newer app writes each feature with a name, so that an older one can say it. */
     private fun missingFeatures(root: JsonObject): List<String> = root.objects("requires")
         .filter { it.text("id") !in SUPPORTED }
@@ -178,7 +188,7 @@ object ProjectJson {
         name = root.text("name"),
         sampleRate = root.required("sampleRate").int,
         nextId = root.required("nextId").long,
-        extras = root.unknown(PROJECT_KEYS),
+        extras = withoutOwnRequirements(root.unknown(PROJECT_KEYS)),
         sources = root.objects("sources").map { source ->
             Source(
                 id = source.required("id").long,
