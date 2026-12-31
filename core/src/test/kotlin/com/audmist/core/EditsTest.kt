@@ -104,6 +104,19 @@ class EditsTest {
     }
 
     @Test
+    fun historyRemembersWhereEachEditWas() {
+        val history = History(project)
+        val track = project.tracks[0].id
+        val range = FrameRange(10, 20)
+        history.execute(edit("x", focus = range) { delete(range, setOf(track), ripple = true) })
+
+        assertEquals(range, history.undoFocus)
+        history.undo()
+        assertEquals(null, history.undoFocus)
+        assertEquals(range, history.redoFocus)
+    }
+
+    @Test
     fun editsUndoThroughHistory() {
         val history = History(project)
 

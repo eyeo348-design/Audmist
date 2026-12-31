@@ -82,7 +82,10 @@ class HistoryTest {
         val history = History(0, limit = 2)
         repeat(5) { history.execute(Add(1)) }
 
-        assertEquals(3, history.jumpTo(0))
+        assertEquals(2, history.labels.size)
+        assertEquals(4, history.undo())
+        // The first state stays, whatever else is forgotten
+        assertEquals(0, history.jumpTo(0))
     }
 
     @Test

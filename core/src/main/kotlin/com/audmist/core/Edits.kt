@@ -9,9 +9,15 @@ package com.audmist.core
  */
 
 /** An edit as an undoable command. [label] is shown to the user. */
-fun edit(label: String, mergeKey: String? = null, change: Project.() -> Project): Command<Project> =
+fun edit(
+    label: String,
+    mergeKey: String? = null,
+    focus: FrameRange? = null,
+    change: Project.() -> Project,
+): Command<Project> =
     object : Command<Project> {
         override val label = label
+        override val focus = focus
         override val mergeKey = mergeKey
         override fun apply(state: Project) = state.change()
     }

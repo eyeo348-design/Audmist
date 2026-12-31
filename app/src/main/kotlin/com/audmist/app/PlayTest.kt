@@ -369,6 +369,18 @@ class PlayTest(private val activity: Activity) {
         setOnClickListener { controller?.let(jump) }
     }
 
+    private val undoButton = Button(activity).apply { setOnClickListener { undo(redo = false) } }
+    private val redoButton = Button(activity).apply { setOnClickListener { undo(redo = true) } }
+
+    /** Each says what it would do, and sleeps when there is nothing. */
+    private fun showUndoRedo() {
+        val document = history
+        undoButton.isEnabled = document?.canUndo == true
+        redoButton.isEnabled = document?.canRedo == true
+        undoButton.text = document?.undoLabel?.let { "↶ تراجع: $it" } ?: "↶ تراجع"
+        redoButton.text = document?.redoLabel?.let { "↷ إعادة: $it" } ?: "↷ إعادة"
+    }
+
     private val controls = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         addView(timeline)
@@ -440,18 +452,12 @@ class PlayTest(private val activity: Activity) {
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            addView(Button(activity).apply {
-                text = "تراجع ↶"
-                setOnClickListener { undo(redo = false) }
-            }, half)
+            addView(undoButton, half)
             addView(Button(activity).apply {
                 text = "📜 السجل"
                 setOnClickListener { showHistory() }
             }, half)
-            addView(Button(activity).apply {
-                text = "إعادة ↷"
-                setOnClickListener { undo(redo = true) }
-            }, half)
+            addView(redoButton, half)
         })
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -876,6 +882,7 @@ class PlayTest(private val activity: Activity) {
         seekResult.text = ""
         applyLoop()
         show(created.state)
+        showUndoRedo()
         return created
     }
 
@@ -890,7 +897,7 @@ class PlayTest(private val activity: Activity) {
         val project = Project("play", format.sampleRate)
             .addSource(ORIGINAL, "original", format.sampleRate, format.channels, source.totalFrames)
             .addTrack("1")
-        return History(project.addClip(project.tracks[0].id, project.sources[0].id, 0))
+        return History(project.addClip(project.tracks[0].id, project.sources[0].id, 0), limit = 500)
     }
 
     /** Keeps the selection and drops the rest. */
@@ -900,7 +907,7 @@ class PlayTest(private val activity: Activity) {
             toast("حدد الجزء اللي عايز تسيبه الأول")
             return
         }
-        keep(range, "Crop")
+        keep(range, "Crop", focus = range)
     }
 
     /** Drops what is before the playhead, or after it: no selection needed. */
@@ -913,7 +920,10 @@ class PlayTest(private val activity: Activity) {
             toast("حط المؤشر جوه الملف، عند المكان اللي عايز تقص منه")
             return
         }
-        keep(if (start) FrameRange(position, total) else FrameRange(0, position), "Trim")
+        val before = FrameRange(0, position)
+        val after = FrameRange(position, total)
+        // Undo selects what had been cut off
+        keep(if (start) after else before, "Trim", focus = if (start) before else after)
     }
 
     /** Takes the selection out and closes the gap, as the Delete of Audacity. */
@@ -927,7 +937,7 @@ class PlayTest(private val activity: Activity) {
             toast("ده الملف كله، سيب منه حاجة")
             return
         }
-        val changed = change("حذف") { delete(range, tracks.map { it.id }.toSet(), ripple = true) }
+        val changed = change("حذف", range) { delete(range, tracks.map { it.id }.toSet(), ripple = true) }
         // A second before the join, so that play lets it be heard at once
         if (changed) controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
     }
@@ -940,7 +950,7 @@ class PlayTest(private val activity: Activity) {
             return
         }
         val chosen = selections.current
-        if (!change("إسكات") { silence(range, tracks.map { it.id }.toSet()) }) return
+        if (!change("إسكات", range) { silence(range, tracks.map { it.id }.toSet()) }) return
         selections.set(chosen)
         controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
     }
@@ -1064,7 +1074,7 @@ class PlayTest(private val activity: Activity) {
         val at = over?.start
             ?: chosen?.end
             ?: (spot ?: playhead?.frameAt(System.nanoTime()) ?: current.state.position).coerceIn(0, total)
-        val done = change(label) {
+        val done = change(label, over ?: FrameRange(at, at)) {
             val track = tracks[0].id
             if (over != null) pasteOver(track, over, copied) else paste(track, at, copied)
         }
@@ -1086,16 +1096,16 @@ class PlayTest(private val activity: Activity) {
         return history ?: documentOf(source).also { history = it }
     }
 
-    private fun keep(range: FrameRange, label: String) {
-        change(label) { cropTo(range, tracks.map { it.id }.toSet()) }
+    private fun keep(range: FrameRange, label: String, focus: FrameRange) {
+        change(label, focus) { cropTo(range, tracks.map { it.id }.toSet()) }
     }
 
     /** One step that can be undone. False when nothing changed. */
-    private fun change(label: String, how: Project.() -> Project): Boolean {
+    private fun change(label: String, focus: FrameRange, how: Project.() -> Project): Boolean {
         val document = document() ?: return false
         val before = document.state
         val length = timebase.format(total)
-        val result = document.execute(edit(label) { how().healed() })
+        val result = document.execute(edit(label, focus = focus) { how().healed() })
         if (result is Outcome.Failure) {
             toast(result.error.userMessage())
             return false
@@ -1190,8 +1200,16 @@ class PlayTest(private val activity: Activity) {
             toast(if (redo) "مفيش حاجة تتعاد" else "مفيش حاجة تتراجع")
             return
         }
+        val focus = if (redo) document.redoFocus else document.undoFocus
         if (redo) document.redo() else document.undo()
+        pasted = null
         showEdit()
+        // Back to the place of the edit; what was undone is selected again
+        if (focus == null) return
+        val from = focus.start.coerceIn(0, total)
+        val to = focus.end.coerceIn(from, total)
+        if (!redo && to > from) selections.set(selections.current.copy(range = FrameRange(from, to)))
+        controller?.seek((from - timebase.sampleRate).coerceAtLeast(0))
     }
 
     private fun showEdit() {

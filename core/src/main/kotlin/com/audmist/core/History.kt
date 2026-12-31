@@ -2,10 +2,12 @@ package com.audmist.core
 
 /**
  * The undo and redo history of one document. Every change goes through
- * [execute]. Use it from one thread only.
+ * [execute]. The first state is never dropped: past [limit], the step after it
+ * goes, so the untouched document is always one jump away. Use it from one
+ * thread only.
  */
 class History<S>(initial: S, private val limit: Int = 100) {
-    private class Entry<S>(val label: String, val mergeKey: String?, val state: S)
+    private class Entry<S>(val label: String, val mergeKey: String?, val state: S, val focus: FrameRange? = null)
 
     init {
         require(limit > 0) { "limit must be positive" }
@@ -26,6 +28,10 @@ class History<S>(initial: S, private val limit: Int = 100) {
     val undoLabel: String? get() = if (canUndo) entries[position].label else null
     val redoLabel: String? get() = if (canRedo) entries[position + 1].label else null
 
+    /** Where the edit that undo takes back was made, if it said. */
+    val undoFocus: FrameRange? get() = if (canUndo) entries[position].focus else null
+    val redoFocus: FrameRange? get() = if (canRedo) entries[position + 1].focus else null
+
     /** Every remembered edit, oldest first, for a history list. */
     val labels: List<String> get() = entries.drop(1).map { it.label }
 
@@ -39,7 +45,7 @@ class History<S>(initial: S, private val limit: Int = 100) {
         if (result !is Outcome.Success || result.value == before) return result
 
         entries.subList(position + 1, entries.size).clear()
-        val entry = Entry(command.label, command.mergeKey, result.value)
+        val entry = Entry(command.label, command.mergeKey, result.value, command.focus)
         if (canMerge && command.mergeKey != null && command.mergeKey == entries[position].mergeKey) {
             // Back where the drag started: there is nothing left to undo
             if (result.value == entries[position - 1].state) {
@@ -53,7 +59,7 @@ class History<S>(initial: S, private val limit: Int = 100) {
             position++
             canMerge = true
             if (entries.size > limit + 1) {
-                entries.removeAt(0)
+                entries.removeAt(1)
                 position--
             }
         }

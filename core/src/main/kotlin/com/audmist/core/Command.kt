@@ -15,6 +15,9 @@ interface Command<S> {
      */
     val mergeKey: String? get() = null
 
+    /** The stretch the edit is about, to show it again on undo and redo. */
+    val focus: FrameRange? get() = null
+
     /** Throw if the edit is not possible: the state then stays as it was. */
     fun apply(state: S): S
 }
