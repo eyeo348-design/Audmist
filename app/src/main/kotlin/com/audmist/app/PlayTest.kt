@@ -37,6 +37,7 @@ import com.audmist.core.cropTo
 import com.audmist.core.delete
 import com.audmist.core.healed
 import com.audmist.core.gain
+import com.audmist.core.fade
 import com.audmist.core.MAX_GAIN_DB
 import com.audmist.core.Clipboard
 import com.audmist.core.Clip
@@ -526,6 +527,18 @@ class PlayTest(private val activity: Activity) {
         addView(Button(activity).apply {
             text = "🔊 مستوى صوت المحدد (Gain)"
             setOnClickListener { askForGain() }
+        })
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
+                text = "◢ Fade In"
+                setOnClickListener { fadeSelection(isIn = true) }
+            }, half)
+            addView(Button(activity).apply {
+                text = "Fade Out ◣"
+                setOnClickListener { fadeSelection(isIn = false) }
+            }, half)
         })
         addView(Button(activity).apply {
             text = "🔒 فحص الملف الأصلي"
@@ -1185,6 +1198,18 @@ class PlayTest(private val activity: Activity) {
             .show()
     }
 
+    /** Over the selection; with none, the first or last three seconds. */
+    private fun fadeSelection(isIn: Boolean) {
+        val usual = minOf(timebase.sampleRate * 3L, total)
+        if (usual <= 0) return
+        val chosen = selection
+        val range = chosen ?: if (isIn) FrameRange(0, usual) else FrameRange(total - usual, total)
+        val kept = selections.current.copy(range = range)
+        if (!change(if (isIn) "Fade In" else "Fade Out", range) { fade(range, tracks.map { it.id }.toSet(), isIn) }) return
+        selections.set(kept)
+        controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
+    }
+
     private fun keep(range: FrameRange, label: String, focus: FrameRange) {
         // What is left starts anew
         if (change(label, focus) { cropTo(range, tracks.map { it.id }.toSet()) }) controller?.seek(0)
@@ -1310,7 +1335,7 @@ class PlayTest(private val activity: Activity) {
         val files = project.sources.associate { it.id to it.file }
         fun other(clip: Clip) = added[files[clip.sourceId]]
         // The untouched file needs no list
-        val untouched = clips.size == 1 && !clips[0].isSilent && clips[0].gainDb == 0f && files[clips[0].sourceId] == ORIGINAL && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
+        val untouched = clips.size == 1 && !clips[0].isSilent && !clips[0].isFaded && clips[0].gainDb == 0f && files[clips[0].sourceId] == ORIGINAL && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
         // An edit must not stop the listening, nor lose the place
         val old = controller ?: return
         val playing = old.state.status == PlaybackStatus.PLAYING

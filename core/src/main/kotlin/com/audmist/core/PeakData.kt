@@ -172,16 +172,18 @@ class PeakData private constructor(
                     val first = (source / BUCKET).toInt()
                     val last = ((min(source + end - frame, summary.totalFrames) + BUCKET - 1) / BUCKET).toInt()
                     var power = 0.0
+                    // The level of a fade in the middle of this stretch
+                    val level = if (clip.isFaded) factor * clip.fadeAt((frame + end) / 2 - clip.position) else factor
                     for (i in first until last) {
-                        val low = from.min[i] * factor
-                        val high = from.max[i] * factor
+                        val low = from.min[i] * level
+                        val high = from.max[i] * level
                         if (!touched[entry] || low < into.min[entry]) into.min[entry] = low
                         if (!touched[entry] || high > into.max[entry]) into.max[entry] = high
                         touched[entry] = true
                         power += from.power[i]
                     }
                     val share = (end - frame).toFloat() / min(BUCKET.toLong(), length - entry.toLong() * BUCKET)
-                    if (last > first) into.power[entry] += (power / (last - first)).toFloat() * share * factor * factor
+                    if (last > first) into.power[entry] += (power / (last - first)).toFloat() * share * level * level
                     frame = end
                 }
             }

@@ -3,7 +3,7 @@ package com.audmist.core
 /**
  * What a track sounds like: its clips in their places, silence between them.
  * [sourceOf] gives the sound a clip reads, already in [format]. Nothing is copied or written, so an edit of hours of audio is
- * instant. Fades are not applied yet. Closing it leaves the sources
+ * instant. Closing it leaves the sources
  * open: whoever opened them closes them, after every edit is gone.
  */
 class ClipsSource(
@@ -43,6 +43,10 @@ class ClipsSource(
                 for (c in 0 until channels) {
                     val heard = part.channel(c)
                     if (factor != 1f) for (i in 0 until got) heard[i] *= factor
+                    if (clip.isFaded) {
+                        val first = from + done - clip.position
+                        for (i in 0 until got) heard[i] *= clip.fadeAt(first + i)
+                    }
                     heard.copyInto(buffer.channel(c), at, 0, got)
                 }
                 done += got

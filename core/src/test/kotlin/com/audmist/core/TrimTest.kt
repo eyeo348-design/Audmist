@@ -183,6 +183,33 @@ class TrimTest {
     }
 
     @Test
+    fun aFadeStaysOneStraightLineThroughCuts() {
+        val project = Project("p", original.format.sampleRate)
+            .addSource("media/a", "a", original.format.sampleRate, original.format.channels, original.totalFrames)
+            .addTrack("1")
+        val added = project.addClip(project.tracks[0].id, project.sources[0].id, 0)
+        val track = added.tracks[0].id
+        val range = FrameRange(100, 200)
+        fun heard(edit: Project) = read(ClipsSource(original, edit.tracks[0].clips), 90, 120)
+
+        val whole = added.fade(range, setOf(track), isIn = true)
+        val cutFirst = added.split(track, 130).fade(range, setOf(track), isIn = true)
+        val cutAfter = whole.split(track, 130).split(track, 170)
+
+        assertEquals(0f, heard(whole)[10], 0.02f)
+        assertArrayEquals(read(original, 90, 10), heard(whole).copyOfRange(0, 10), 0f)
+        assertArrayEquals(read(original, 200, 10), heard(whole).copyOfRange(110, 120), 0f)
+        assertEquals(read(original, 150, 1)[0] * 0.505f, heard(whole)[60], 1e-5f)
+        assertArrayEquals(heard(whole), heard(cutFirst), 1e-6f)
+        assertArrayEquals(heard(whole), heard(cutAfter), 1e-6f)
+        assertEquals(whole.tracks[0].clips, cutAfter.healed().tracks[0].clips)
+
+        val loaded = (ProjectJson.read(ProjectJson.write(whole)) as Outcome.Success).value
+        assertEquals(whole.tracks, loaded.project.tracks)
+        assertEquals(emptyList<String>(), loaded.missingFeatures)
+    }
+
+    @Test
     fun closingTheEditLeavesTheOriginalOpen() {
         ClipsSource(original, cropped(0, 10)).close()
         original.borrowed().close()

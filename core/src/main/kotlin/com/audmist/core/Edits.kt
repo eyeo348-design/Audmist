@@ -109,7 +109,8 @@ fun Project.silence(range: FrameRange, trackIds: Set<Long>): Project {
 fun Project.healed(): Project {
     fun Clip.continuedBy(next: Clip) = end == next.position && sourceId == next.sourceId &&
         range.end == next.range.start && gainDb == next.gainDb && isSilent == next.isSilent &&
-        fadeOut == 0L && next.fadeIn == 0L && extras == next.extras
+        fadeOut == 0L && next.fadeIn == 0L && extras == next.extras &&
+        next.ramps == ramps.map { it.movedBy(-range.length) }
     return copy(
         tracks = tracks.map { track ->
             val joined = mutableListOf<Clip>()
@@ -143,6 +144,29 @@ fun Project.gain(range: FrameRange, trackIds: Set<Long>, decibels: Float): Proje
         tracks = result.tracks.map { track ->
             if (track.id !in trackIds) return@map track
             track.copy(clips = track.clips.map { if (it.inside()) it.copy(gainDb = it.changed()) else it })
+        },
+    )
+}
+
+/**
+ * Fades [range] of the given tracks in, or out when not [isIn], as one straight
+ * line however many clips lie in it.
+ */
+fun Project.fade(range: FrameRange, trackIds: Set<Long>, isIn: Boolean): Project {
+    fun Clip.inside() = position < range.end && end > range.start
+    if (range.isEmpty) return this
+    if (tracks.none { track -> track.id in trackIds && track.clips.any { it.inside() } }) return this
+    var result = this
+    for (id in trackIds) result = result.split(id, range.start).split(id, range.end)
+    return result.copy(
+        tracks = result.tracks.map { track ->
+            if (track.id !in trackIds) return@map track
+            track.copy(
+                clips = track.clips.map {
+                    if (!it.inside()) return@map it
+                    it.copy(ramps = it.ramps + Ramp(range.start - it.position, range.end - it.position, isIn))
+                },
+            )
         },
     )
 }
@@ -260,6 +284,7 @@ private fun Clip.piece(keep: FrameRange, id: Long): Clip {
         range = FrameRange(range.start + keep.start - position, range.start + keep.end - position),
         position = keep.start,
         fadeIn = fadeIn,
+        ramps = ramps.map { it.movedBy(position - keep.start) }.filter { it.start < keep.length && it.end > 0 },
         fadeOut = if (keep.end == end) minOf(fadeOut, keep.length - fadeIn) else 0,
     )
 }

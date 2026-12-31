@@ -45,6 +45,24 @@ data class Source(
     fun lengthAt(projectRate: Int): Long = Timebase(sampleRate).lengthIn(Timebase(projectRate), frames)
 }
 
+/**
+ * A straight fade from silence to full level, or the other way when not
+ * [isIn]. [start] and [end] count from the start of the clip and may lie
+ * outside it: a fade cut in two keeps its shape on both pieces.
+ */
+data class Ramp(val start: Long, val end: Long, val isIn: Boolean) {
+    init {
+        require(end > start) { "Empty fade" }
+    }
+
+    fun levelAt(frame: Long): Float {
+        val done = ((frame - start + 0.5f) / (end - start)).coerceIn(0f, 1f)
+        return if (isIn) done else 1f - done
+    }
+
+    fun movedBy(frames: Long) = Ramp(start + frames, end + frames, isIn)
+}
+
 /** A piece of a source placed on a track. */
 data class Clip(
     val id: Long,
@@ -58,6 +76,8 @@ data class Clip(
     val fadeOut: Long = 0,
     /** Keeps its place and length but nothing is heard. */
     val isSilent: Boolean = false,
+    /** Fades over any stretch, on top of the two at the edges. */
+    val ramps: List<Ramp> = emptyList(),
     val extras: Map<String, String> = emptyMap(),
 ) {
     init {
@@ -68,6 +88,19 @@ data class Clip(
     }
 
     val end: Long get() = position + range.length
+
+    /** How much of the sound the fades let through, [frame] counted from the start of the clip. */
+    fun fadeAt(frame: Long): Float {
+        var level = 1f
+        if (frame < fadeIn) level *= Ramp(0, fadeIn, true).levelAt(frame)
+        if (fadeOut > 0 && frame >= range.length - fadeOut) {
+            level *= Ramp(range.length - fadeOut, range.length, false).levelAt(frame)
+        }
+        for (ramp in ramps) level *= ramp.levelAt(frame)
+        return level
+    }
+
+    val isFaded: Boolean get() = fadeIn > 0 || fadeOut > 0 || ramps.isNotEmpty()
     val timeline: FrameRange get() = FrameRange(position, end)
 }
 

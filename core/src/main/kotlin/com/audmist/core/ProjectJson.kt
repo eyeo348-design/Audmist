@@ -29,12 +29,12 @@ private const val VERSION = 1
 private val UPGRADES = emptyMap<Int, Upgrade>()
 
 /** Features beyond version 1 that this app can play, by their id in "requires". */
-private val SUPPORTED = setOf("silence", "gain")
+private val SUPPORTED = setOf("silence", "gain", "fade")
 
 private val PROJECT_KEYS = setOf("format", "version", "savedBy", "name", "sampleRate", "nextId", "sources", "tracks", "markers")
 private val SOURCE_KEYS = setOf("id", "file", "name", "sampleRate", "channels", "frames")
 private val TRACK_KEYS = setOf("id", "name", "gainDb", "pan", "muted", "solo", "color", "clips")
-private val CLIP_KEYS = setOf("id", "source", "start", "end", "position", "gainDb", "fadeIn", "fadeOut", "silent")
+private val CLIP_KEYS = setOf("id", "source", "start", "end", "position", "gainDb", "fadeIn", "fadeOut", "silent", "ramps")
 private val MARKER_KEYS = setOf("id", "start", "end", "name")
 
 /**
@@ -93,6 +93,13 @@ object ProjectJson {
                 put("fadeIn", clip.fadeIn)
                 put("fadeOut", clip.fadeOut)
                 if (clip.isSilent) put("silent", true)
+                if (clip.ramps.isNotEmpty()) {
+                    put("ramps", array(clip.ramps) { ramp ->
+                        put("start", ramp.start)
+                        put("end", ramp.end)
+                        put("in", ramp.isIn)
+                    })
+                }
                 extras(clip.extras)
             })
             extras(track.extras)
@@ -118,6 +125,7 @@ object ProjectJson {
         val used = listOfNotNull(
             ("silence" to "الإسكات").takeIf { clips.any { it.isSilent } },
             ("gain" to "تغيير مستوى الصوت").takeIf { clips.any { it.gainDb != 0f } },
+            ("fade" to "التلاشي التدريجي").takeIf { clips.any { it.isFaded } },
         )
         val kept = foreignRequirements(project.extras)
         if (used.isEmpty() && kept.isEmpty()) return
@@ -232,6 +240,9 @@ object ProjectJson {
         fadeIn = clip.optional("fadeIn")?.long ?: 0,
         fadeOut = clip.optional("fadeOut")?.long ?: 0,
         isSilent = clip.optional("silent")?.boolean ?: false,
+        ramps = clip.objects("ramps").map {
+            Ramp(it.required("start").long, it.required("end").long, it.required("in").boolean)
+        },
         extras = clip.unknown(CLIP_KEYS),
     )
 
