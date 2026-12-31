@@ -81,12 +81,19 @@ class TimelineView(
             if (field == value) return
             field = value
             shift = 0f
-            chooseZoom = value
+            chooseZoom = value && !zoomChosen
+            if (!zoomChosen) viewport = null
             invalidate()
         }
 
     /** Centred: how far the drawing starts from the left, while the sound's start is right of it. */
     private var shift = 0f
+
+    /**
+     * The user picked a zoom: it is kept when the phone turns. Until then each
+     * way of holding it has its own start.
+     */
+    private var zoomChosen = false
 
     /** Centred starts close enough for the wave to move visibly. */
     private var chooseZoom = false
@@ -185,6 +192,7 @@ class TimelineView(
         timebase = Timebase(source?.format?.sampleRate ?: PROJECT_SAMPLE_RATE)
         waveform.show(source)
         viewport = null
+        zoomChosen = false
         chooseZoom = centred
         shift = 0f
         playhead = 0
@@ -201,7 +209,9 @@ class TimelineView(
     fun replace(source: AudioSource) {
         val wide = width.toFloat()
         val kept = viewport?.takeIf { wide > 0 && it.framesPerPixel < wholeSound(total, wide).framesPerPixel }
+        val chosen = zoomChosen
         show(source)
+        zoomChosen = chosen
         chooseZoom = false
         viewport = kept?.within(total, wide)
     }
@@ -239,6 +249,7 @@ class TimelineView(
     fun zoomToSelection(): Boolean {
         val range = selection ?: return false
         if (width == 0) return false
+        zoomChosen = true
         viewport = showing(range, total, width.toFloat())
         invalidate()
         return true
@@ -252,6 +263,8 @@ class TimelineView(
     }
 
     fun showAll() {
+        zoomChosen = true
+        chooseZoom = false
         viewport = null
         invalidate()
     }
@@ -259,6 +272,7 @@ class TimelineView(
     private fun zoom(factor: Float, x: Float) {
         val view = current() ?: return
         if (factor <= 0) return
+        zoomChosen = true
         val wide = width.toFloat()
         viewport = view.zoomedAt(x, factor, zoomLimits(total, wide)).within(total, wide)
         invalidate()
@@ -293,7 +307,15 @@ class TimelineView(
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldWidth: Int, oldHeight: Int) {
-        viewport = viewport?.within(total, w.toFloat())
+        if (w == oldWidth || w == 0) return
+        if (!zoomChosen) {
+            viewport = null
+            chooseZoom = centred
+            return
+        }
+        val view = viewport ?: return
+        val resized = if (oldWidth > 0) view.resized(oldWidth.toFloat(), w.toFloat(), playhead) else view
+        viewport = resized.within(total, w.toFloat())
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
@@ -465,6 +487,7 @@ class TimelineView(
         holdFingers(event, 0, 1)
         val least = 40 * density
         val factor = if (upright) 1f else spreadFactor(oldX, spreadX, least)
+        if (factor != 1f) zoomChosen = true
         viewport = if (centred) {
             // About the line, which does not move: only the scale changes
             val zoom = (view.framesPerPixel / factor).coerceIn(zoomLimits(total, width.toFloat()))
