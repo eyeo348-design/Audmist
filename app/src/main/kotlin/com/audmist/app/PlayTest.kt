@@ -698,6 +698,12 @@ class PlayTest(private val activity: Activity) {
 
     private val preparing = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
 
+    private val toEditor = Button(activity).apply {
+        text = "↩ رجوع للمحرر"
+        visibility = View.GONE
+        setOnClickListener { showMore(false) }
+    }
+
     val panel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
@@ -838,12 +844,6 @@ class PlayTest(private val activity: Activity) {
 
     /** Upright, the debug page was asked for, with everything the editor leaves out. */
     private var more = false
-
-    private val toEditor = Button(activity).apply {
-        text = "↩ رجوع للمحرر"
-        visibility = View.GONE
-        setOnClickListener { showMore(false) }
-    }
 
     private fun showMore(show: Boolean) {
         more = show
