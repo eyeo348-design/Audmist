@@ -19,6 +19,7 @@ class ClipsSource(private val original: AudioSource, private val clips: List<Cli
 
         var piece: AudioBuffer? = null
         for (clip in clips) {
+            if (clip.isSilent) continue
             val from = maxOf(clip.position, startFrame)
             val to = minOf(clip.end, startFrame + count)
             if (from >= to) continue

@@ -28,12 +28,12 @@ private const val VERSION = 1
 private val UPGRADES = emptyMap<Int, Upgrade>()
 
 /** Features beyond version 1 that this app can play, by their id in "requires". */
-private val SUPPORTED = emptySet<String>()
+private val SUPPORTED = setOf("silence")
 
 private val PROJECT_KEYS = setOf("format", "version", "savedBy", "name", "sampleRate", "nextId", "sources", "tracks", "markers")
 private val SOURCE_KEYS = setOf("id", "file", "name", "sampleRate", "channels", "frames")
 private val TRACK_KEYS = setOf("id", "name", "gainDb", "pan", "muted", "solo", "color", "clips")
-private val CLIP_KEYS = setOf("id", "source", "start", "end", "position", "gainDb", "fadeIn", "fadeOut")
+private val CLIP_KEYS = setOf("id", "source", "start", "end", "position", "gainDb", "fadeIn", "fadeOut", "silent")
 private val MARKER_KEYS = setOf("id", "start", "end", "name")
 
 /**
@@ -91,6 +91,7 @@ object ProjectJson {
                 put("gainDb", clip.gainDb)
                 put("fadeIn", clip.fadeIn)
                 put("fadeOut", clip.fadeOut)
+                if (clip.isSilent) put("silent", true)
                 extras(clip.extras)
             })
             extras(track.extras)
@@ -102,9 +103,28 @@ object ProjectJson {
             put("name", marker.name)
             extras(marker.extras)
         })
+        requirements(project)
         // Last: it may hold the higher version the file came with
-        extras(project.extras)
+        extras(project.extras - "requires")
     })
+
+    /**
+     * What an app needs to play this project as it sounds: what the file asked
+     * for when it was opened, and what has been used since.
+     */
+    private fun JsonObjectBuilder.requirements(project: Project) {
+        val silent = project.tracks.any { track -> track.clips.any { it.isSilent } }
+        val kept = project.extras["requires"]?.let { json.parseToJsonElement(it) as? JsonArray }.orEmpty()
+            .filter { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.content != "silence" }
+        if (!silent && kept.isEmpty()) return
+        put("requires", buildJsonArray {
+            kept.forEach { add(it) }
+            if (silent) add(buildJsonObject {
+                put("id", "silence")
+                put("name", "الإسكات")
+            })
+        })
+    }
 
     /**
      * A newer project opens too: what is unknown is kept, and missing optional
@@ -194,6 +214,7 @@ object ProjectJson {
         gainDb = clip.optional("gainDb")?.float ?: 0f,
         fadeIn = clip.optional("fadeIn")?.long ?: 0,
         fadeOut = clip.optional("fadeOut")?.long ?: 0,
+        isSilent = clip.optional("silent")?.boolean ?: false,
         extras = clip.unknown(CLIP_KEYS),
     )
 

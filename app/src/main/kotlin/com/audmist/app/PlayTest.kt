@@ -32,6 +32,7 @@ import com.audmist.core.Outcome
 import com.audmist.core.edit
 import com.audmist.core.cropTo
 import com.audmist.core.delete
+import com.audmist.core.silence
 import com.audmist.core.borrowed
 import com.audmist.core.Project
 import com.audmist.core.History
@@ -448,9 +449,17 @@ class PlayTest(private val activity: Activity) {
                 setOnClickListener { trim(start = false) }
             }, third)
         })
-        addView(Button(activity).apply {
-            text = "🗑 حذف المحدد"
-            setOnClickListener { deleteSelection() }
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
+                text = "🗑 حذف المحدد"
+                setOnClickListener { deleteSelection() }
+            }, half)
+            addView(Button(activity).apply {
+                text = "🔇 إسكات المحدد"
+                setOnClickListener { silenceSelection() }
+            }, half)
         })
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -865,6 +874,19 @@ class PlayTest(private val activity: Activity) {
         if (changed) controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
     }
 
+    /** Mutes the selection where it is; it stays selected to be heard or undone. */
+    private fun silenceSelection() {
+        val range = selection
+        if (range == null) {
+            toast("حدد الجزء اللي عايز تسكته الأول")
+            return
+        }
+        val chosen = selections.current
+        if (!change("Silence") { silence(range, tracks.map { it.id }.toSet()) }) return
+        selections.set(chosen)
+        controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
+    }
+
     private fun keep(range: FrameRange, label: String) {
         change(label) { cropTo(range, tracks.map { it.id }.toSet()) }
     }
@@ -890,7 +912,8 @@ class PlayTest(private val activity: Activity) {
             return false
         }
         showEdit()
-        toast("الطول بقى ${timebase.format(total)} بدل $length")
+        val now = timebase.format(total)
+        toast(if (now == length) "تم، والطول زي ما هو" else "الطول بقى $now بدل $length")
         return true
     }
 
@@ -909,7 +932,7 @@ class PlayTest(private val activity: Activity) {
         val whole = summary ?: return
         val clips = history?.state?.tracks?.single()?.clips ?: return
         // The untouched file needs no list
-        val untouched = clips.size == 1 && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
+        val untouched = clips.size == 1 && !clips[0].isSilent && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
         present(if (untouched) source.borrowed() else ClipsSource(source, clips))
         timeline.peaks = if (untouched) whole else whole.arranged(clips)
     }

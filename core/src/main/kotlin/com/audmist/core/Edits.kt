@@ -75,6 +75,22 @@ fun Project.trimTo(range: FrameRange, trackIds: Set<Long>): Project {
     return delete(FrameRange(range.end, end), trackIds).delete(FrameRange(0, range.start), trackIds)
 }
 
+/** Mutes [range] of the given tracks: nothing moves and the length stays. */
+fun Project.silence(range: FrameRange, trackIds: Set<Long>): Project {
+    fun Clip.inside() = position < range.end && end > range.start
+    if (range.isEmpty) return this
+    // Nothing audible there: no step to undo
+    if (tracks.none { track -> track.id in trackIds && track.clips.any { it.inside() && !it.isSilent } }) return this
+    var result = this
+    for (id in trackIds) result = result.split(id, range.start).split(id, range.end)
+    return result.copy(
+        tracks = result.tracks.map { track ->
+            if (track.id !in trackIds) return@map track
+            track.copy(clips = track.clips.map { if (it.inside()) it.copy(isSilent = true) else it })
+        },
+    )
+}
+
 fun Project.copyOf(trackId: Long, range: FrameRange): Clipboard {
     val clips = requireTrack(trackId).clips.mapNotNull { clip ->
         val start = maxOf(clip.position, range.start)

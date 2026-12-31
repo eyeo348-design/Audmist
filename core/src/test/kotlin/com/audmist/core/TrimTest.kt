@@ -73,6 +73,28 @@ class TrimTest {
     }
 
     @Test
+    fun silenceKeepsTheLengthEvenAtTheEnd() {
+        val project = Project("p", original.format.sampleRate)
+            .addSource("media/a", "a", original.format.sampleRate, original.format.channels, original.totalFrames)
+            .addTrack("1")
+        val added = project.addClip(project.tracks[0].id, project.sources[0].id, 0)
+        val tracks = setOf(added.tracks[0].id)
+        val end = original.totalFrames
+        val muted = added.silence(FrameRange(end - 4, end), tracks)
+        val source = ClipsSource(original, muted.tracks[0].clips)
+
+        assertEquals(end, source.totalFrames)
+        assertArrayEquals(FloatArray(4), read(source, end - 4, 4), 0f)
+        assertEquals(muted, muted.silence(FrameRange(end - 3, end), tracks))
+
+        val saved = ProjectJson.write(muted)
+        val loaded = (ProjectJson.read(saved) as Outcome.Success).value
+        assertEquals(muted.tracks, loaded.project.tracks)
+        assertEquals(emptyList<String>(), loaded.missingFeatures)
+        assertEquals(saved, ProjectJson.write(loaded.project))
+    }
+
+    @Test
     fun closingTheEditLeavesTheOriginalOpen() {
         ClipsSource(original, cropped(0, 10)).close()
         original.borrowed().close()

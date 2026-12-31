@@ -161,6 +161,7 @@ class PeakData private constructor(
             val into = result[c]
             val touched = BooleanArray(entries)
             for (clip in clips) {
+                if (clip.isSilent) continue
                 var frame = clip.position
                 while (frame < clip.end) {
                     val entry = (frame / BUCKET).toInt()

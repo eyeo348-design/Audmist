@@ -56,6 +56,8 @@ data class Clip(
     val gainDb: Float = 0f,
     val fadeIn: Long = 0,
     val fadeOut: Long = 0,
+    /** Keeps its place and length but nothing is heard. */
+    val isSilent: Boolean = false,
     val extras: Map<String, String> = emptyMap(),
 ) {
     init {
