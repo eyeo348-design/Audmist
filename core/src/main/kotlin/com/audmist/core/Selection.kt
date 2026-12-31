@@ -73,6 +73,16 @@ class SelectionModel(private val onChange: (Selection) -> Unit = {}) {
 }
 
 /**
+ * Both ends of [range] moved to where the wave crosses zero, at most [reach]
+ * away. [range] as it is when that would leave nothing of it.
+ */
+fun AudioSource.cleanRange(range: FrameRange, reach: Int): FrameRange {
+    val start = nearestZeroCrossing(range.start, reach)
+    val end = nearestZeroCrossing(range.end, reach)
+    return if (end > start) FrameRange(start, end) else range
+}
+
+/**
  * The place nearest to [frame], at most [reach] away, where the wave passes
  * through zero, so that a cut or a loop made there does not click (the Z key of
  * Audacity). [frame] itself when there is none, and at the two ends.

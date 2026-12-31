@@ -62,6 +62,9 @@ class SelectionTest {
         assertEquals(100L, source.nearestZeroCrossing(120, 50)) // both sides alike: the later
         assertEquals(199L, source.nearestZeroCrossing(180, 50))
         assertEquals(150L, source.nearestZeroCrossing(150, 10))
+        assertEquals(FrameRange(100, 199), source.cleanRange(FrameRange(120, 180), 50))
+        // Both ends would land on the same crossing: left alone
+        assertEquals(FrameRange(98, 102), source.cleanRange(FrameRange(98, 102), 50))
         assertEquals(0L, source.nearestZeroCrossing(0, 50))
         assertEquals(300L, source.nearestZeroCrossing(300, 50))
     }

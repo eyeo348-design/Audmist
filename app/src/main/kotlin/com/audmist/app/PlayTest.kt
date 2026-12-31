@@ -16,6 +16,7 @@ import android.view.View
 import android.text.InputType
 import android.view.Choreographer
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -55,6 +56,7 @@ import com.audmist.core.ClipsSource
 import com.audmist.core.Selection
 import com.audmist.core.SelectionModel
 import com.audmist.core.nearestZeroCrossing
+import com.audmist.core.cleanRange
 import com.audmist.core.PeakData
 import com.audmist.core.PeakCache
 import com.audmist.core.SharedSource
@@ -81,6 +83,7 @@ private const val PICK_FOR_PLAY = 2
 private const val PICK_TO_INSERT = 3
 private const val ORIGINAL = "media/original"
 private const val GAIN_FROM = -30f
+private const val CLEAN_CUTS_KEY = "cuts_at_zero"
 private const val METER_FLOOR_DB = -48f
 private const val DELAY_KEY = "extra_delay_ms"
 
@@ -101,6 +104,13 @@ class PlayTest(private val activity: Activity) {
     private var playhead: Playhead? = null
     private var ticking = false
     private var checkingSync = false
+
+    /** Every edit starts and ends where the wave crosses zero, so joins do not click. */
+    private val cleanCuts = CheckBox(activity).apply {
+        text = "قص نضيف: عند الصفر (منع الطقطقة)"
+        isChecked = true
+        setOnCheckedChangeListener { _, on -> preferences.edit().putBoolean(CLEAN_CUTS_KEY, on).apply() }
+    }
     private val selections = SelectionModel { applyLoop() }
 
     /** The selected stretch, null when there is none. */
@@ -126,7 +136,9 @@ class PlayTest(private val activity: Activity) {
         // The first read of the settings goes to disk
         thread(name = "settings") {
             val saved = OutputKind.entries.associateWith { preferences.getInt(delayKey(it), 0) }
+            val clean = preferences.getBoolean(CLEAN_CUTS_KEY, true)
             activity.runOnUiThread {
+                cleanCuts.isChecked = clean
                 delays.putAll(saved)
                 showDelay()
             }
@@ -472,6 +484,7 @@ class PlayTest(private val activity: Activity) {
             addView(loopButton, third)
         })
         addView(selectionLabel)
+        addView(cleanCuts)
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -931,7 +944,7 @@ class PlayTest(private val activity: Activity) {
 
     /** Keeps the selection and drops the rest. */
     private fun crop() {
-        val range = selection
+        val range = cutRange()
         if (range == null) {
             toast("حدد الجزء اللي عايز تسيبه الأول")
             return
@@ -943,7 +956,7 @@ class PlayTest(private val activity: Activity) {
     private fun trim(start: Boolean) {
         val current = controller ?: return
         // Where the line is drawn: what the user saw when tapping
-        val position = playhead?.frameAt(System.nanoTime()) ?: current.state.position
+        val position = clean(playhead?.frameAt(System.nanoTime()) ?: current.state.position)
         val shortest = timebase.sampleRate / 100
         if (position < shortest || total - position < shortest) {
             toast("حط المؤشر جوه الملف، عند المكان اللي عايز تقص منه")
@@ -957,7 +970,7 @@ class PlayTest(private val activity: Activity) {
 
     /** Takes the selection out and closes the gap, as the Delete of Audacity. */
     private fun deleteSelection() {
-        val range = selection
+        val range = cutRange()
         if (range == null) {
             toast("حدد الجزء اللي عايز تحذفه الأول")
             return
@@ -973,12 +986,12 @@ class PlayTest(private val activity: Activity) {
 
     /** Mutes the selection where it is; it stays selected to be heard or undone. */
     private fun silenceSelection() {
-        val range = selection
+        val range = cutRange()
         if (range == null) {
             toast("حدد الجزء اللي عايز تسكته الأول")
             return
         }
-        val chosen = selections.current
+        val chosen = selections.current.copy(range = range)
         if (!change("إسكات", range) { silence(range, tracks.map { it.id }.toSet()) }) return
         selections.set(chosen)
         controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
@@ -990,7 +1003,7 @@ class PlayTest(private val activity: Activity) {
     private var pasted: FrameRange? = null
 
     private fun copySelection() {
-        val range = selection
+        val range = cutRange()
         if (range == null) {
             toast("حدد الجزء اللي عايز تنسخه الأول")
             return
@@ -1099,10 +1112,10 @@ class PlayTest(private val activity: Activity) {
     private fun put(copied: Clipboard, label: String, spot: Long? = null) {
         val current = controller ?: return
         val chosen = selection
-        val over = chosen?.takeIf { it != pasted }
+        val over = if (chosen != null && chosen != pasted) cutRange() else null
         val at = over?.start
             ?: chosen?.end
-            ?: (spot ?: playhead?.frameAt(System.nanoTime()) ?: current.state.position).coerceIn(0, total)
+            ?: clean((spot ?: playhead?.frameAt(System.nanoTime()) ?: current.state.position).coerceIn(0, total))
         val done = change(label, over ?: FrameRange(at, at)) {
             val track = tracks[0].id
             if (over != null) pasteOver(track, over, copied) else paste(track, at, copied)
@@ -1127,7 +1140,7 @@ class PlayTest(private val activity: Activity) {
 
     /** Louder or quieter, showing how high the peak will reach before doing it. */
     private fun askForGain() {
-        val range = selection
+        val range = cutRange()
         if (range == null) {
             toast("حدد الجزء اللي عايز تغير صوته الأول")
             return
@@ -1185,7 +1198,7 @@ class PlayTest(private val activity: Activity) {
                 // Another file may have been opened meanwhile
                 if (history !== document) return@setPositiveButton
                 val decibels = chosen()
-                val kept = selections.current
+                val kept = selections.current.copy(range = range)
                 if (change("Gain %+.1f".format(Locale.US, decibels), range) {
                         gain(range, tracks.map { it.id }.toSet(), decibels)
                     }
@@ -1202,12 +1215,24 @@ class PlayTest(private val activity: Activity) {
     private fun fadeSelection(isIn: Boolean) {
         val usual = minOf(timebase.sampleRate * 3L, total)
         if (usual <= 0) return
-        val chosen = selection
-        val range = chosen ?: if (isIn) FrameRange(0, usual) else FrameRange(total - usual, total)
+        val range = cutRange() ?: if (isIn) FrameRange(0, usual) else FrameRange(total - usual, total)
         val kept = selections.current.copy(range = range)
         if (!change(if (isIn) "Fade In" else "Fade Out", range) { fade(range, tracks.map { it.id }.toSet(), isIn) }) return
         selections.set(kept)
         controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
+    }
+
+    /** 10 ms each way is enough to find a crossing and too little to be heard as a moved edge. */
+    private fun clean(frame: Long): Long {
+        val source = loadedSource?.takeIf { cleanCuts.isChecked && decodingOver } ?: return frame
+        return source.nearestZeroCrossing(frame, source.format.sampleRate / 100)
+    }
+
+    /** The selection as an edit will take it. */
+    private fun cutRange(): FrameRange? {
+        val range = selection ?: return null
+        val source = loadedSource?.takeIf { cleanCuts.isChecked && decodingOver } ?: return range
+        return source.cleanRange(range, source.format.sampleRate / 100)
     }
 
     private fun keep(range: FrameRange, label: String, focus: FrameRange) {
