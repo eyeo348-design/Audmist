@@ -209,7 +209,16 @@ private fun Project.place(trackId: Long, at: Long, length: Long, clips: List<Cli
         if (insert && it.position >= at) it.copy(position = it.position + length) else it
     }
     val pasted = clips.map { it.copy(id = next++, position = at + it.position) }
-    return cleared.replaceClips(trackId, (existing + pasted).sortedBy { it.position }, next)
+    val result = cleared.replaceClips(trackId, (existing + pasted).sortedBy { it.position }, next)
+    // Markers stay on their audio, as long as every track moved
+    if (!insert || tracks.any { it.id != trackId }) return result
+    fun moved(marker: Marker): Marker {
+        val (start, end) = marker.range.start to marker.range.end
+        val newStart = if (start >= at) start + length else start
+        val newEnd = if (end > at || start >= at) end + length else end
+        return marker.copy(range = FrameRange(newStart, newEnd))
+    }
+    return result.copy(markers = result.markers.map(::moved))
 }
 
 /** Puts [clipboard] in the place of [range]: what follows moves to fit its length. */

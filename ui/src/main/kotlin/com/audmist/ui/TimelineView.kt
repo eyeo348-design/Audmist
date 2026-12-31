@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import com.audmist.core.AudioSource
 import com.audmist.core.FrameRange
+import com.audmist.core.Marker
 import com.audmist.core.rulerLabel
 import com.audmist.core.minorTicks
 import com.audmist.core.edgeAt
@@ -96,6 +97,15 @@ class TimelineView(
             invalidate()
         }
 
+    /** Named points and stretches, drawn over the wave and caught by a finger. */
+    var markers: List<Marker> = emptyList()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private fun markerEdges() = markers.flatMap { listOf(it.range.start, it.range.end) }
+
     var selection: FrameRange? = null
         set(value) {
             field = value
@@ -153,6 +163,7 @@ class TimelineView(
         playhead = 0
         selection = null
         cuts = emptyList()
+        markers = emptyList()
         invalidate()
     }
 
@@ -224,7 +235,7 @@ class TimelineView(
         gesture = Gesture.SELECT
         keepTouch()
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        anchor = snap(view, lastX, listOf(0, playhead, total) + cuts)
+        anchor = snap(view, lastX, listOf(0, playhead, total) + cuts + markerEdges())
         selection = FrameRange(anchor)
     }
 
@@ -321,7 +332,12 @@ class TimelineView(
             MotionEvent.ACTION_UP -> {
                 // One seek when the finger lifts, not one for every pixel
                 if (gesture == Gesture.TAP || gesture == Gesture.SCRUB) {
-                    val target = view.seekTarget(x, total)
+                    // On the ruler, near a marker means the marker
+                    val target = if (gesture == Gesture.SCRUB) {
+                        snap(view, x, markers.map { it.range.start })
+                    } else {
+                        view.seekTarget(x, total)
+                    }
                     onSeek(target)
                     playhead = target
                     performClick()
@@ -380,9 +396,9 @@ class TimelineView(
     private fun drag(view: Viewport, x: Float) {
         val range = selection ?: return
         if (gesture == Gesture.SELECT) {
-            selection = FrameRange.between(anchor, snap(view, x, listOf(0, playhead, total) + cuts))
+            selection = FrameRange.between(anchor, snap(view, x, listOf(0, playhead, total) + cuts + markerEdges()))
         } else {
-            val to = snap(view, x, listOf(playhead) + cuts)
+            val to = snap(view, x, listOf(playhead) + cuts + markerEdges())
             selection = range.dragged(edge, to, total, timebase.sampleRate / 100L)
         }
     }
@@ -420,6 +436,7 @@ class TimelineView(
         drawCuts(canvas, view, wide, tall)
         drawRuler(canvas, view, wide)
         drawSpan(canvas, view, wide, tall)
+        drawMarkers(canvas, view, wide, tall)
 
         drawEdges(canvas, view, tall)
         drawPlayhead(canvas, view, tall)
@@ -432,6 +449,29 @@ class TimelineView(
         for (cut in cuts) {
             val x = view.xOf(cut)
             if (x in 0f..wide) canvas.drawLine(x, rulerHeight, x, tall, paint)
+        }
+    }
+
+    /** A flag with the name at the top of the wave; a stretch is tinted to its end. */
+    private fun drawMarkers(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {
+        for (marker in markers) {
+            val x = view.xOf(marker.range.start)
+            val end = view.xOf(marker.range.end)
+            if (x > wide || end < -wide / 3) continue
+            if (!marker.range.isEmpty) {
+                paint.color = Color.argb(45, 80, 220, 140)
+                canvas.drawRect(x, rulerHeight, end, tall, paint)
+                paint.color = Color.rgb(80, 220, 140)
+                paint.strokeWidth = density
+                canvas.drawLine(end, rulerHeight, end, tall, paint)
+            }
+            val name = marker.name.take(18)
+            paint.color = Color.rgb(80, 220, 140)
+            paint.strokeWidth = 1.5f * density
+            canvas.drawLine(x, rulerHeight, x, tall, paint)
+            canvas.drawRect(x, rulerHeight, x + paint.measureText(name) + 8 * density, rulerHeight + 15 * density, paint)
+            paint.color = Color.rgb(10, 30, 20)
+            canvas.drawText(name, x + 4 * density, rulerHeight + 11.5f * density, paint)
         }
     }
 

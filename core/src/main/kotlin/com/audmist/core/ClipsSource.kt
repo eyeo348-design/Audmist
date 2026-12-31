@@ -70,5 +70,16 @@ fun AudioSource.borrowed(): AudioSource = object : AudioSource by this {
 fun Project.cropTo(range: FrameRange, trackIds: Set<Long>): Project {
     if (range.isEmpty) return this
     val trimmed = trimTo(range, trackIds)
-    return if (range.start == 0L) trimmed else trimmed.delete(FrameRange(0, range.start), trackIds, ripple = true)
+    val moved = if (range.start == 0L) trimmed else trimmed.delete(FrameRange(0, range.start), trackIds, ripple = true)
+    if (tracks.any { it.id !in trackIds }) return moved
+    // A marker goes with its audio: what was wholly cut off takes it along
+    val kept = markers.mapNotNull { marker ->
+        val (start, end) = marker.range.start to marker.range.end
+        val inside = if (start == end) start >= range.start && start <= range.end else start < range.end && end > range.start
+        if (!inside) return@mapNotNull null
+        val from = start.coerceIn(range.start, range.end) - range.start
+        val to = end.coerceIn(range.start, range.end) - range.start
+        marker.copy(range = FrameRange(from, to))
+    }
+    return moved.copy(markers = kept)
 }

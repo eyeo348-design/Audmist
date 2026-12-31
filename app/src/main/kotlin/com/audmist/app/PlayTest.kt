@@ -2,6 +2,8 @@ package com.audmist.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import kotlin.math.floor
 import java.util.Locale
 import android.content.BroadcastReceiver
@@ -42,6 +44,7 @@ import com.audmist.core.fade
 import com.audmist.core.MAX_GAIN_DB
 import com.audmist.core.Clipboard
 import com.audmist.core.Clip
+import com.audmist.core.Marker
 import com.audmist.core.Source
 import com.audmist.core.withChannels
 import com.audmist.core.resampledTo
@@ -487,6 +490,26 @@ class PlayTest(private val activity: Activity) {
         addView(cleanCuts)
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val quarter = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
+                text = "⏮"
+                setOnClickListener { jumpToMarker(forward = false) }
+            }, quarter)
+            addView(Button(activity).apply {
+                text = "🚩 علامة"
+                setOnClickListener { addMarker() }
+            }, quarter)
+            addView(Button(activity).apply {
+                text = "📑 القائمة"
+                setOnClickListener { showMarkers() }
+            }, quarter)
+            addView(Button(activity).apply {
+                text = "⏭"
+                setOnClickListener { jumpToMarker(forward = true) }
+            }, quarter)
+        })
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(Button(activity).apply {
                 text = "⇤ Trim البداية"
@@ -709,6 +732,7 @@ class PlayTest(private val activity: Activity) {
         controller = null
         loadedSource = null
         history = null
+        heardClips = null
         clipboard = null
         pasted = null
         inserting = false
@@ -934,6 +958,9 @@ class PlayTest(private val activity: Activity) {
     private var history: History<Project>? = null
     private var decodingOver = false
 
+    /** What the player was last given, to tell an edit of the sound from one of the markers. */
+    private var heardClips: List<Clip>? = null
+
     private fun documentOf(source: AudioSource): History<Project> {
         val format = source.format
         val project = Project("play", format.sampleRate)
@@ -1135,7 +1162,10 @@ class PlayTest(private val activity: Activity) {
             toast("استنى لما الملف يخلص تجهيز")
             return null
         }
-        return history ?: documentOf(source).also { history = it }
+        return history ?: documentOf(source).also {
+            history = it
+            heardClips = it.state.tracks.single().clips
+        }
     }
 
     /** Louder or quieter, showing how high the peak will reach before doing it. */
@@ -1241,7 +1271,7 @@ class PlayTest(private val activity: Activity) {
     }
 
     /** One step that can be undone. False when nothing changed. */
-    private fun change(label: String, focus: FrameRange, how: Project.() -> Project): Boolean {
+    private fun change(label: String, focus: FrameRange?, how: Project.() -> Project): Boolean {
         val document = document() ?: return false
         val before = document.state
         val length = timebase.format(total)
@@ -1255,9 +1285,96 @@ class PlayTest(private val activity: Activity) {
             return false
         }
         showEdit()
+        // A marker is seen on the wave: nothing to say
+        if (document.state.tracks == before.tracks) return true
         val now = timebase.format(total)
         toast(if (now == length) "تم، والطول زي ما هو" else "الطول بقى $now بدل $length")
         return true
+    }
+
+    /* Markers and labels */
+
+    /** At the playhead, or over the selection. Playing goes on while the name is typed. */
+    private fun addMarker() {
+        val current = controller ?: return
+        val document = document() ?: return
+        val at = (playhead?.frameAt(System.nanoTime()) ?: current.state.position).coerceIn(0, total)
+        val range = selection ?: FrameRange(at, at)
+        askForName("علامة ${document.state.markers.size + 1}") { name ->
+            if (history === document) change("علامة", null) { addMarker(range, name) }
+        }
+    }
+
+    private fun askForName(usual: String, done: (String) -> Unit) {
+        val field = EditText(activity).apply {
+            setText(usual)
+            setSingleLine()
+            setSelectAllOnFocus(true)
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("اسم العلامة")
+            .setView(field)
+            .setPositiveButton("تمام") { _, _ -> done(field.text.toString().trim().ifEmpty { usual }) }
+            .setNegativeButton("إلغاء", null)
+            .show()
+        field.requestFocus()
+    }
+
+    /** To the marker after the playhead, or the one before it. */
+    private fun jumpToMarker(forward: Boolean) {
+        val current = controller ?: return
+        val at = playhead?.frameAt(System.nanoTime()) ?: current.state.position
+        val starts = history?.state?.markers?.map { it.range.start }.orEmpty()
+        // Back from just after a marker goes past it, or while playing it never leaves
+        val target = if (forward) starts.firstOrNull { it > at } else starts.lastOrNull { it < at - timebase.sampleRate / 2 }
+        if (target == null) toast("مفيش علامة في الاتجاه ده") else current.seek(target)
+    }
+
+    private fun describe(marker: Marker): String {
+        val range = marker.range
+        val time = timebase.format(range.start) + if (range.isEmpty) "" else " ← ${timebase.format(range.end)}"
+        return "$time  ${marker.name}"
+    }
+
+    private fun showMarkers() {
+        val document = history
+        val markers = document?.state?.markers.orEmpty()
+        if (document == null || markers.isEmpty()) {
+            toast("لسه مفيش علامات")
+            return
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("العلامات")
+            .setItems(markers.map(::describe).toTypedArray()) { _, index ->
+                if (history === document) showMarker(document, markers[index])
+            }
+            .setNeutralButton("نسخ القائمة") { _, _ ->
+                val text = markers.joinToString("\n", transform = ::describe)
+                activity.getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("markers", text))
+                toast("اتنسخت")
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun showMarker(document: History<Project>, marker: Marker) {
+        AlertDialog.Builder(activity)
+            .setTitle(describe(marker))
+            .setItems(arrayOf("روح لها", "غيّر الاسم", "احذفها")) { _, choice ->
+                if (history !== document) return@setItems
+                when (choice) {
+                    0 -> {
+                        if (!marker.range.isEmpty) selections.set(selections.current.copy(range = marker.range))
+                        controller?.seek(marker.range.start)
+                    }
+                    1 -> askForName(marker.name) { name ->
+                        if (history === document) change("اسم علامة", null) { renameMarker(marker.id, name) }
+                    }
+                    else -> change("حذف علامة", null) { removeMarker(marker.id) }
+                }
+            }
+            .show()
     }
 
     /* Proof that the files are only read: what was in them when they were opened */
@@ -1361,6 +1478,13 @@ class PlayTest(private val activity: Activity) {
         fun other(clip: Clip) = added[files[clip.sourceId]]
         // The untouched file needs no list
         val untouched = clips.size == 1 && !clips[0].isSilent && !clips[0].isFaded && clips[0].gainDb == 0f && files[clips[0].sourceId] == ORIGINAL && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
+        timeline.markers = project.markers
+        // Markers alone leave the sound, and so the player, as they were
+        if (clips == heardClips) {
+            showUndoRedo()
+            return
+        }
+        heardClips = clips
         // An edit must not stop the listening, nor lose the place
         val old = controller ?: return
         val playing = old.state.status == PlaybackStatus.PLAYING
@@ -1370,6 +1494,7 @@ class PlayTest(private val activity: Activity) {
         player.seek(position.coerceIn(0, total))
         if (playing) startPlaying()
         timeline.cuts = clips.drop(1).map { it.position }
+        timeline.markers = project.markers
         timeline.peaks = if (untouched) whole else whole.arranged(clips) { other(it)?.second ?: whole }
     }
 

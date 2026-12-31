@@ -210,6 +210,27 @@ class TrimTest {
     }
 
     @Test
+    fun markersStayOnTheirAudio() {
+        val project = Project("p", original.format.sampleRate)
+            .addSource("media/a", "a", original.format.sampleRate, original.format.channels, original.totalFrames)
+            .addTrack("1")
+        val added = project.addClip(project.tracks[0].id, project.sources[0].id, 0)
+            .addMarker(FrameRange(10, 10), "early")
+            .addMarker(FrameRange(100, 200), "part")
+        val track = added.tracks[0].id
+        fun places(edit: Project) = edit.markers.map { it.name to (it.range.start to it.range.end) }
+
+        val pasted = added.paste(track, 50, added.copyOf(track, FrameRange(0, 30)))
+        assertEquals(listOf("early" to (10L to 10L), "part" to (130L to 230L)), places(pasted))
+
+        val cropped = added.cropTo(FrameRange(150, 400), setOf(track))
+        assertEquals(listOf("part" to (0L to 50L)), places(cropped))
+
+        val id = added.markers[0].id
+        assertEquals("new", added.renameMarker(id, "new").markers[0].name)
+    }
+
+    @Test
     fun closingTheEditLeavesTheOriginalOpen() {
         ClipsSource(original, cropped(0, 10)).close()
         original.borrowed().close()

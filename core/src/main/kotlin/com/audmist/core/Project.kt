@@ -208,5 +208,8 @@ data class Project(
         nextId = nextId + 1,
     )
 
+    fun renameMarker(id: Long, name: String): Project =
+        copy(markers = markers.map { if (it.id == id) it.copy(name = name) else it })
+
     fun removeMarker(id: Long): Project = copy(markers = markers.filter { it.id != id })
 }
