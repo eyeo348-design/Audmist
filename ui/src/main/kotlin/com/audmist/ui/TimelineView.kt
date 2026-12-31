@@ -178,6 +178,26 @@ class TimelineView(
         viewport = kept?.within(total, wide)
     }
 
+    /** Scrolls so that [frame] is in the middle, unless it is in sight already. */
+    fun reveal(frame: Long) {
+        val view = current() ?: return
+        val wide = width.toFloat()
+        if (view.shows(frame, wide)) return
+        val start = (frame - wide / 2 * view.framesPerPixel).coerceAtLeast(0.0)
+        viewport = Viewport(start, view.framesPerPixel).within(total, wide)
+        invalidate()
+    }
+
+    /** The marker whose flag is under a finger, if any. */
+    private fun flagAt(view: Viewport, x: Float, y: Float): Marker? {
+        // Taller than drawn: a finger is not a pointer
+        if (y < rulerHeight || y > rulerHeight + 28 * density) return null
+        return markers.lastOrNull {
+            val from = view.xOf(it.range.start)
+            x >= from && x <= from + maxOf(paint.measureText(it.name.take(18)) + 8 * density, 32 * density)
+        }
+    }
+
     /** Switches the height between as it is and decibels; true for decibels. */
     fun toggleDecibels(): Boolean {
         waveform.decibels = !waveform.decibels
@@ -336,7 +356,7 @@ class TimelineView(
                     val target = if (gesture == Gesture.SCRUB) {
                         snap(view, x, markers.map { it.range.start })
                     } else {
-                        view.seekTarget(x, total)
+                        flagAt(view, x, event.y)?.range?.start ?: view.seekTarget(x, total)
                     }
                     onSeek(target)
                     playhead = target

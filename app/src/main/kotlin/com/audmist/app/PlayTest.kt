@@ -20,6 +20,7 @@ import android.view.Choreographer
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.SeekBar
@@ -400,6 +401,37 @@ class PlayTest(private val activity: Activity) {
     }
     private val redoButton = Button(activity).apply { setOnClickListener { undo(redo = true) } }
 
+    /** One button a marker: a tap goes there, a long press changes it. */
+    private val markerChips = LinearLayout(activity)
+
+    private fun showMarkerChips() {
+        markerChips.removeAllViews()
+        val document = history ?: return
+        for (marker in document.state.markers) {
+            markerChips.addView(Button(activity).apply {
+                isAllCaps = false
+                text = "🚩 ${marker.name.take(14)}\n${timebase.format(marker.range.start)}"
+                setOnClickListener { if (history === document) goTo(marker) }
+                setOnLongClickListener {
+                    if (history === document) showMarker(document, marker)
+                    true
+                }
+            })
+        }
+    }
+
+    private fun goTo(marker: Marker) {
+        if (!marker.range.isEmpty) selections.set(selections.current.copy(range = marker.range))
+        jump(marker.range.start)
+    }
+
+    /** Playing goes on from there, and the wave scrolls to show it. */
+    private fun jump(frame: Long) {
+        val current = controller ?: return
+        current.seek(frame)
+        timeline.reveal(frame)
+    }
+
     /** Each says what it would do, and sleeps when there is nothing. */
     private fun showUndoRedo() {
         val document = history
@@ -407,6 +439,7 @@ class PlayTest(private val activity: Activity) {
         redoButton.isEnabled = document?.canRedo == true
         undoButton.text = document?.undoLabel?.let { "↶ تراجع: $it" } ?: "↶ تراجع"
         redoButton.text = document?.redoLabel?.let { "↷ إعادة: $it" } ?: "↷ إعادة"
+        showMarkerChips()
     }
 
     private val controls = LinearLayout(activity).apply {
@@ -421,6 +454,30 @@ class PlayTest(private val activity: Activity) {
                 setOnClickListener { showHistory() }
             }, half)
             addView(redoButton, half)
+        })
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val quarter = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
+                text = "⏮"
+                setOnClickListener { jumpToMarker(forward = false) }
+            }, quarter)
+            addView(Button(activity).apply {
+                text = "🚩 علامة"
+                setOnClickListener { addMarker() }
+            }, quarter)
+            addView(Button(activity).apply {
+                text = "📑 القائمة"
+                setOnClickListener { showMarkers() }
+            }, quarter)
+            addView(Button(activity).apply {
+                text = "⏭"
+                setOnClickListener { jumpToMarker(forward = true) }
+            }, quarter)
+        })
+        addView(HorizontalScrollView(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            addView(markerChips)
         })
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -488,26 +545,6 @@ class PlayTest(private val activity: Activity) {
         })
         addView(selectionLabel)
         addView(cleanCuts)
-        addView(LinearLayout(activity).apply {
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            val quarter = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            addView(Button(activity).apply {
-                text = "⏮"
-                setOnClickListener { jumpToMarker(forward = false) }
-            }, quarter)
-            addView(Button(activity).apply {
-                text = "🚩 علامة"
-                setOnClickListener { addMarker() }
-            }, quarter)
-            addView(Button(activity).apply {
-                text = "📑 القائمة"
-                setOnClickListener { showMarkers() }
-            }, quarter)
-            addView(Button(activity).apply {
-                text = "⏭"
-                setOnClickListener { jumpToMarker(forward = true) }
-            }, quarter)
-        })
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -1324,10 +1361,11 @@ class PlayTest(private val activity: Activity) {
     private fun jumpToMarker(forward: Boolean) {
         val current = controller ?: return
         val at = playhead?.frameAt(System.nanoTime()) ?: current.state.position
-        val starts = history?.state?.markers?.map { it.range.start }.orEmpty()
+        // The two ends are stops too
+        val starts = (history?.state?.markers?.map { it.range.start }.orEmpty() + 0 + total).distinct().sorted()
         // Back from just after a marker goes past it, or while playing it never leaves
         val target = if (forward) starts.firstOrNull { it > at } else starts.lastOrNull { it < at - timebase.sampleRate / 2 }
-        if (target == null) toast("مفيش علامة في الاتجاه ده") else current.seek(target)
+        if (target != null) jump(target)
     }
 
     private fun describe(marker: Marker): String {
@@ -1364,10 +1402,7 @@ class PlayTest(private val activity: Activity) {
             .setItems(arrayOf("روح لها", "غيّر الاسم", "احذفها")) { _, choice ->
                 if (history !== document) return@setItems
                 when (choice) {
-                    0 -> {
-                        if (!marker.range.isEmpty) selections.set(selections.current.copy(range = marker.range))
-                        controller?.seek(marker.range.start)
-                    }
+                    0 -> goTo(marker)
                     1 -> askForName(marker.name) { name ->
                         if (history === document) change("اسم علامة", null) { renameMarker(marker.id, name) }
                     }
