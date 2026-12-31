@@ -421,18 +421,30 @@ class PlayTest(private val activity: Activity) {
         addView(selectionLabel)
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
-            val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(Button(activity).apply {
                 text = "تراجع ↶"
                 setOnClickListener { undo(redo = false) }
-            }, third)
-            addView(Button(activity).apply {
-                text = "✂ قص"
-                setOnClickListener { trim() }
-            }, third)
+            }, half)
             addView(Button(activity).apply {
                 text = "إعادة ↷"
                 setOnClickListener { undo(redo = true) }
+            }, half)
+        })
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
+                text = "⇤ Trim البداية"
+                setOnClickListener { trim(start = true) }
+            }, third)
+            addView(Button(activity).apply {
+                text = "✂ Crop المحدد"
+                setOnClickListener { crop() }
+            }, third)
+            addView(Button(activity).apply {
+                text = "Trim النهاية ⇥"
+                setOnClickListener { trim(start = false) }
             }, third)
         })
         addView(LinearLayout(activity).apply {
@@ -809,13 +821,31 @@ class PlayTest(private val activity: Activity) {
         return History(project.addClip(project.tracks[0].id, project.sources[0].id, 0))
     }
 
-    private fun trim() {
-        val source = original ?: return
+    /** Keeps the selection and drops the rest. */
+    private fun crop() {
         val range = selection
         if (range == null) {
             toast("حدد الجزء اللي عايز تسيبه الأول")
             return
         }
+        keep(range, "Crop")
+    }
+
+    /** Drops what is before the playhead, or after it: no selection needed. */
+    private fun trim(start: Boolean) {
+        val current = controller ?: return
+        // Where the line is drawn: what the user saw when tapping
+        val position = playhead?.frameAt(System.nanoTime()) ?: current.state.position
+        val shortest = timebase.sampleRate / 100
+        if (position < shortest || total - position < shortest) {
+            toast("حط المؤشر جوه الملف، عند المكان اللي عايز تقص منه")
+            return
+        }
+        keep(if (start) FrameRange(position, total) else FrameRange(0, position), "Trim")
+    }
+
+    private fun keep(range: FrameRange, label: String) {
+        val source = original ?: return
         // The edit needs the real length and the whole waveform
         if (!decodingOver || summary?.totalFrames != source.totalFrames) {
             toast("استنى لما الملف يخلص تجهيز")
@@ -823,11 +853,15 @@ class PlayTest(private val activity: Activity) {
         }
         val document = history ?: documentOf(source).also { history = it }
         val before = document.state
-        val result = document.execute(edit("قص") { cropTo(range, selections.current.tracksIn(this)) })
+        val length = timebase.format(total)
+        val result = document.execute(edit(label) { cropTo(range, tracks.map { it.id }.toSet()) })
         when {
             result is Outcome.Failure -> toast(result.error.userMessage())
             document.state == before -> toast("التحديد هو الملف كله")
-            else -> showEdit()
+            else -> {
+                showEdit()
+                toast("الطول بقى ${timebase.format(total)} بدل $length")
+            }
         }
     }
 
