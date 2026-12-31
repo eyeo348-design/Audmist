@@ -709,18 +709,22 @@ class PlayTest(private val activity: Activity) {
     /* The phone on its side */
 
     private val landscape by lazy {
-        val zoomOut = Tool("−") { timeline.zoom(0.5f) }
-        val whole = Tool("الكل") { timeline.showAll() }
-        val zoomIn = Tool("+") { timeline.zoom(2f) }
         val paste = BarTool("📋", "لصق", "يلصق آخر جزء اتنسخ") { paste() }
         val fadeIn = BarTool("◢", "Fade In", "الصوت يعلى بالتدريج") { fadeSelection(isIn = true) }
         val fadeOut = BarTool("◣", "Fade Out", "الصوت يوطى بالتدريج") { fadeSelection(isIn = false) }
-        LandscapeEditor(
+        val editor = LandscapeEditor(
             activity, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
             playButton, loopButton,
             back = Tool("→") { back() },
             export = Tool("⤴ تصدير") { toast("التصدير لسه متعملش، جاي في مهمته") },
             history = Tool("📜 السجل") { showHistory() },
+            zoom = listOf(
+                Tool("+") { timeline.zoom(2f) },
+                Tool("−") { timeline.zoom(0.5f) },
+                Tool("الكل") { timeline.showAll() },
+            ),
+            fitSelection = Tool("⇔ المحدد") { timeline.zoomToSelection() },
+            height = Tool("↕") { timeline.nextAmplitude() },
             transport = listOf(
                 Tool("⏮") { jumpToMarker(forward = false) },
                 Tool("−5") { controller?.skip(-5L * timebase.sampleRate) },
@@ -729,9 +733,6 @@ class PlayTest(private val activity: Activity) {
                 Tool("+5") { controller?.skip(5L * timebase.sampleRate) },
                 Tool("⏭") { jumpToMarker(forward = true) },
                 Tool("🚩") { addMarker() },
-                zoomOut,
-                whole,
-                zoomIn,
             ),
             plain = ToolSet(
                 pinned = BarTool("⛶", "تحديد الكل", "يحدد الملف كله") {
@@ -764,10 +765,17 @@ class PlayTest(private val activity: Activity) {
                         BarTool("🔊", "Gain", "يعلي أو يوطي المحدد") { askForGain() },
                     ),
                     listOf(fadeIn, fadeOut),
-                    listOf(BarTool("🔍", "تكبير", "يملى الشاشة بالمحدد") { timeline.zoomToSelection() }),
                 ),
             ),
         )
+        // The upright button listens already: both show the same height
+        val upright = timeline.onAmplitude
+        timeline.onAmplitude = {
+            upright(it)
+            editor.showHeight(it)
+        }
+        editor.showHeight(timeline.amplitude)
+        editor
     }
 
     /* Going back: one layer a press, first the selection, then the file */

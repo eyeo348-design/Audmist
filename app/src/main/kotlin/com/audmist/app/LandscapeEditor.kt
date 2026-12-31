@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -55,6 +56,10 @@ class LandscapeEditor(
     back: Tool,
     export: Tool,
     history: Tool,
+    /** Down the side of the wave: how much of the sound is on screen. */
+    private val zoom: List<Tool>,
+    fitSelection: Tool,
+    height: Tool,
     transport: List<Tool>,
     afterPlay: List<Tool>,
     private val plain: ToolSet,
@@ -100,6 +105,13 @@ class LandscapeEditor(
     /** How far each set was scrolled, to find it as it was left. */
     private val scrolled = HashMap<Boolean, Int>()
 
+    private val fitButton = button(fitSelection)
+    private val heightButton = button(height)
+
+    fun showHeight(times: Float) {
+        heightButton.text = "↕ ×${"%.0f".format(Locale.US, times)}"
+    }
+
     val view: View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         // The order of time, whatever the language of the phone
@@ -126,9 +138,21 @@ class LandscapeEditor(
             addView(button(export).apply { alpha = 0.45f }, share(1f))
         }, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        // Nothing beside the wave: every pixel of the width is time
         addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
-        addView(waveSlot, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        // Zoom and fit beside the wave, under the right thumb, as few pixels wide as will do
+        addView(LinearLayout(context).apply {
+            isBaselineAligned = false
+            addView(waveSlot, LinearLayout.LayoutParams(0, MATCH, 1f))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(BAR_COLOR)
+                // They share the height of the wave, whatever it is
+                for (one in zoom.map { button(it) } + fitButton + heightButton) {
+                    one.minimumHeight = 0
+                    addView(one, LinearLayout.LayoutParams(MATCH, 0, 1f))
+                }
+            }, LinearLayout.LayoutParams(dp(56), MATCH))
+        }, LinearLayout.LayoutParams(MATCH, 0, 1f))
         addView(LinearLayout(context).apply {
             setBackgroundColor(BAR_COLOR)
             gravity = Gravity.CENTER_VERTICAL
@@ -173,6 +197,9 @@ class LandscapeEditor(
 
     /** Only the tools that can act on what there is now. */
     fun showTools(hasSelection: Boolean) {
+        // Faint with nothing to fit
+        fitButton.isEnabled = hasSelection
+        fitButton.alpha = if (hasSelection) 1f else 0.4f
         if (toolsFor == hasSelection) return
         toolsFor?.let { scrolled[it] = scroll.scrollX }
         toolsFor = hasSelection

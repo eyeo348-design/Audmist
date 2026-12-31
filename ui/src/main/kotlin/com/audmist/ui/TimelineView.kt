@@ -157,6 +157,9 @@ class TimelineView(
             invalidate()
         }
 
+    /** How many times the height is magnified now. */
+    val amplitude: Float get() = waveform.amplitude
+
     /** Magnifies the height 2, 4 then 8 times and back to 1, to see quiet sound. */
     fun nextAmplitude() {
         val now = waveform.amplitude
