@@ -72,6 +72,27 @@ class TimelineView(
     private var tappedAt = 0L
     private var tappedX = 0f
 
+    /**
+     * The line stays in the middle and the wave runs under it, as in KineMaster:
+     * dragging the wave moves through the sound.
+     */
+    var centred = false
+        set(value) {
+            if (field == value) return
+            field = value
+            shift = 0f
+            chooseZoom = value
+            invalidate()
+        }
+
+    /** Centred: how far the drawing starts from the left, while the sound's start is right of it. */
+    private var shift = 0f
+
+    /** Centred starts close enough for the wave to move visibly. */
+    private var chooseZoom = false
+    private var downRawX = 0f
+    private var downFrame = 0L
+
     var playhead = 0L
         set(value) {
             if (value == field) return
@@ -161,6 +182,8 @@ class TimelineView(
         timebase = Timebase(source?.format?.sampleRate ?: PROJECT_SAMPLE_RATE)
         waveform.show(source)
         viewport = null
+        chooseZoom = centred
+        shift = 0f
         playhead = 0
         selection = null
         cuts = emptyList()
@@ -176,11 +199,14 @@ class TimelineView(
         val wide = width.toFloat()
         val kept = viewport?.takeIf { wide > 0 && it.framesPerPixel < wholeSound(total, wide).framesPerPixel }
         show(source)
+        chooseZoom = false
         viewport = kept?.within(total, wide)
     }
 
     /** Scrolls so that [frame] is in the middle, unless it is in sight already. */
     fun reveal(frame: Long) {
+        // Centred, the line's place is always in sight
+        if (centred) return
         val view = current() ?: return
         val wide = width.toFloat()
         if (view.shows(frame, wide)) return
@@ -217,7 +243,7 @@ class TimelineView(
 
     /** Zooms around the playhead when it is in sight, else around the middle. */
     fun zoom(factor: Float) {
-        val view = current() ?: return
+        val view = shown() ?: return
         val x = if (view.shows(playhead, width.toFloat())) view.xOf(playhead) else width / 2f
         zoom(factor, x)
     }
@@ -239,6 +265,28 @@ class TimelineView(
     private fun current(): Viewport? {
         if (width == 0) return null
         return viewport ?: wholeSound(total, width.toFloat()).also { viewport = it }
+    }
+
+    /**
+     * What is on screen now. Centred, it is worked out from the playhead, except
+     * while a selection is being made: the wave holds still under the finger.
+     */
+    private fun shown(): Viewport? {
+        if (centred && chooseZoom && width > 0 && total > 0) {
+            chooseZoom = false
+            val tenSeconds = timebase.sampleRate * 10.0 / width
+            viewport = Viewport(0.0, tenSeconds.coerceIn(zoomLimits(total, width.toFloat())))
+        }
+        val view = current() ?: return null
+        if (!centred) {
+            shift = 0f
+            return view
+        }
+        if (gesture == Gesture.SELECT || gesture == Gesture.EDGE) return view
+        val wanted = (scrubbed ?: playhead) - width / 2.0 * view.framesPerPixel
+        val start = wanted.coerceAtLeast(0.0)
+        shift = ((start - wanted) / view.framesPerPixel).toFloat()
+        return view.copy(start = start).also { viewport = it }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldWidth: Int, oldHeight: Int) {
@@ -264,7 +312,7 @@ class TimelineView(
 
     /** A finger that stays put starts selecting. */
     private val hold = Runnable {
-        val view = current() ?: return@Runnable
+        val view = shown() ?: return@Runnable
         if (gesture != Gesture.TAP) return@Runnable
         gesture = Gesture.SELECT
         keepTouch()
@@ -278,7 +326,7 @@ class TimelineView(
         override fun run() {
             val view = viewport ?: return
             if (gesture != Gesture.SELECT && gesture != Gesture.EDGE) return
-            val by = edgeScroll(lastX, width.toFloat(), 32 * density, 12 * density)
+            val by = edgeScroll(lastX + shift, width.toFloat(), 32 * density, 12 * density)
             if (by != 0f) {
                 viewport = view.scrolledBy(by).within(total, width.toFloat())
                 drag(viewport ?: return, lastX)
@@ -290,18 +338,21 @@ class TimelineView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val view = current() ?: return false
-        val x = event.x
+        val view = shown() ?: return false
+        val x = event.x - shift
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = x
                 lastX = x
+                downRawX = event.x
+                downFrame = playhead
                 before = selection
                 grabbable = selection?.let { view.edgeAt(it, x, 16 * density) }
                 val onRuler = event.y < rulerHeight
                 gesture = when {
-                    !onRuler -> Gesture.TAP
-                    grabbable != null -> Gesture.EDGE
+                    grabbable != null && onRuler -> Gesture.EDGE
+                    // Centred, the ruler drags the sound like the wave does
+                    !onRuler || centred -> Gesture.TAP
                     else -> Gesture.SCRUB
                 }
                 if (onRuler) keepTouch()
@@ -335,7 +386,7 @@ class TimelineView(
                     invalidate()
                     return true
                 }
-                if (gesture == Gesture.TAP && abs(x - downX) > slop) {
+                if (gesture == Gesture.TAP && abs(event.x - downRawX) > slop) {
                     removeCallbacks(hold)
                     keepTouch()
                     val held = grabbable
@@ -348,7 +399,12 @@ class TimelineView(
                     }
                 }
                 when (gesture) {
-                    Gesture.PAN -> viewport = view.scrolledBy(lastX - x).within(total, width.toFloat())
+                    Gesture.PAN -> if (centred) {
+                        val moved = (downRawX - event.x) * view.framesPerPixel
+                        scrubbed = (downFrame + moved.toLong()).coerceIn(0, total)
+                    } else {
+                        viewport = view.scrolledBy(lastX - x).within(total, width.toFloat())
+                    }
                     Gesture.SCRUB -> scrubbed = view.seekTarget(x, total)
                     // Not before the finger moves: a touch alone changes nothing
                     Gesture.SELECT, Gesture.EDGE -> if (x != lastX) {
@@ -377,6 +433,11 @@ class TimelineView(
                     performClick()
                     if (gesture == Gesture.TAP) doubleTap(event.eventTime, x)
                 }
+                val dragged = scrubbed
+                if (centred && gesture == Gesture.PAN && dragged != null) {
+                    onSeek(dragged)
+                    playhead = dragged
+                }
                 release()
             }
 
@@ -401,7 +462,13 @@ class TimelineView(
         holdFingers(event, 0, 1)
         val least = 40 * density
         val factor = if (upright) 1f else spreadFactor(oldX, spreadX, least)
-        viewport = view.pinched(oldMiddle, middleX, factor, total, width.toFloat())
+        viewport = if (centred) {
+            // About the line, which does not move: only the scale changes
+            val zoom = (view.framesPerPixel / factor).coerceIn(zoomLimits(total, width.toFloat()))
+            Viewport(view.start, zoom)
+        } else {
+            view.pinched(oldMiddle, middleX, factor, total, width.toFloat())
+        }
         if (upright) magnify(waveform.amplitude * spreadFactor(oldY, spreadY, least))
     }
 
@@ -452,12 +519,15 @@ class TimelineView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        val view = current() ?: return
-        val wide = width.toFloat()
+        val view = shown() ?: return
         val tall = height.toFloat()
 
         paint.color = Color.rgb(14, 21, 37)
-        canvas.drawRect(0f, 0f, wide, tall, paint)
+        canvas.drawRect(0f, 0f, width.toFloat(), tall, paint)
+        canvas.save()
+        canvas.translate(shift, 0f)
+        // What is left of the width once the drawing has started further right
+        val wide = width - shift
         paint.color = Color.rgb(30, 42, 66)
         canvas.drawRect(0f, rulerHeight, view.xOf(total).coerceAtMost(wide), tall, paint)
 
@@ -466,7 +536,7 @@ class TimelineView(
             canvas.drawRect(view.xOf(it.start), rulerHeight, view.xOf(it.end), tall, paint)
         }
 
-        waveform.draw(canvas, view, width, rulerHeight, tall, scrubbed ?: playhead, total)
+        waveform.draw(canvas, view, wide.toInt() + 1, rulerHeight, tall, scrubbed ?: playhead, total)
         drawCuts(canvas, view, wide, tall)
         drawRuler(canvas, view, wide)
         drawSpan(canvas, view, wide, tall)
@@ -475,6 +545,7 @@ class TimelineView(
         drawEdges(canvas, view, tall)
         drawPlayhead(canvas, view, tall)
         drawFingerTime(canvas, view, wide)
+        canvas.restore()
     }
 
     private fun drawCuts(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {
@@ -536,6 +607,21 @@ class TimelineView(
         handle.lineTo(x, rulerHeight)
         handle.close()
         canvas.drawPath(handle, paint)
+        if (centred) drawHeadTime(canvas, x, tall)
+    }
+
+    /** Centred, the time of the line is read at its foot. */
+    private fun drawHeadTime(canvas: Canvas, x: Float, tall: Float) {
+        val text = timebase.format(scrubbed ?: playhead)
+        val pad = 6 * density
+        val size = paint.textSize
+        paint.textSize = 14 * density
+        val half = paint.measureText(text) / 2 + pad
+        paint.color = Color.rgb(255, 196, 0)
+        canvas.drawRoundRect(x - half, tall - 22 * density, x + half, tall - 2 * density, 4 * density, 4 * density, paint)
+        paint.color = Color.BLACK
+        canvas.drawText(text, x - half + pad, tall - 7 * density, paint)
+        paint.textSize = size
     }
 
     /** The exact time under a dragging finger, shown where the finger does not hide it. */

@@ -107,7 +107,12 @@ class PlayTest(private val activity: Activity) {
     private val timeline: TimelineView = TimelineView(
         activity,
         onSeek = { controller?.seek(it) },
-        onSelect = { selections.set(selections.current.copy(range = it)) },
+        onSelect = {
+            selections.set(selections.current.copy(range = it))
+            // Turned, the wave is centred on the line: bring it to what was selected
+            val player = controller
+            if (timeline.centred && player != null && player.state.status != PlaybackStatus.PLAYING) player.seek(it.start)
+        },
     )
     private var total = 0L
     private var timebase = Timebase()
@@ -805,6 +810,7 @@ class PlayTest(private val activity: Activity) {
             activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (wide == turned) return
         turned = wide
+        timeline.centred = wide
         if (wide) {
             landscape.showTools(selection != null)
             landscape.attach()
