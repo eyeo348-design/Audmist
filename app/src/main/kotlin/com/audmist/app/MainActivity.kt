@@ -61,6 +61,11 @@ class MainActivity : Activity() {
         })
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) playTest?.hideBarsAgain()
+    }
+
     // Before Android 13; later the screen registers for the gesture itself
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION", "GestureBackNavigation")

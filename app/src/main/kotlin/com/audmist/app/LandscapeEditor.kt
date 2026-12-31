@@ -7,8 +7,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
@@ -19,8 +19,8 @@ class Tool(val label: String, val action: () -> Unit)
 
 /**
  * The editor for a phone on its side, made for it instead of squeezing the
- * upright page: the wave takes the screen, the tools for what is selected run
- * down the side, and the transport lies along the bottom.
+ * upright page: the wave has the whole width of the screen, with the tools for
+ * what is selected in a strip under it and the transport along the bottom.
  *
  * The views that hold a state (the wave, the time, play, undo) are not made
  * twice: they are borrowed from the upright page and given back.
@@ -70,8 +70,8 @@ class LandscapeEditor(
     private val playSlot = FrameLayout(context)
     private val loopSlot = FrameLayout(context)
 
-    private val rail = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private var railFor: Boolean? = null
+    private val tools = LinearLayout(context)
+    private var toolsFor: Boolean? = null
 
     val view: View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -99,14 +99,13 @@ class LandscapeEditor(
             addView(button(export).apply { alpha = 0.45f }, share(1f))
         }, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        addView(LinearLayout(context).apply {
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
-                addView(waveSlot, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            }, LinearLayout.LayoutParams(0, MATCH, 1f))
-            addView(ScrollView(context).apply { addView(rail) }, LinearLayout.LayoutParams(dp(104), MATCH))
-        }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        // Nothing beside the wave: every pixel of the width is time
+        addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
+        addView(waveSlot, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        addView(HorizontalScrollView(context).apply {
+            isFillViewport = true
+            addView(tools)
+        }, LinearLayout.LayoutParams(MATCH, WRAP))
 
         addView(LinearLayout(context).apply {
             // The floating LOG button sits in this corner
@@ -144,11 +143,12 @@ class LandscapeEditor(
 
     /** Only the tools that can act on what there is now. */
     fun showTools(hasSelection: Boolean) {
-        if (railFor == hasSelection) return
-        railFor = hasSelection
-        rail.removeAllViews()
+        if (toolsFor == hasSelection) return
+        toolsFor = hasSelection
+        tools.removeAllViews()
+        // They share the width when it is enough, and scroll when it is not
         for (tool in if (hasSelection) selecting else plain) {
-            rail.addView(button(tool), LinearLayout.LayoutParams(MATCH, WRAP))
+            tools.addView(button(tool), LinearLayout.LayoutParams(WRAP, WRAP, 1f))
         }
     }
 
@@ -172,6 +172,8 @@ class LandscapeEditor(
         isAllCaps = false
         minWidth = 0
         minimumWidth = 0
+        minHeight = 0
+        minimumHeight = dp(40)
         setPadding(dp(4), 0, dp(4), 0)
         setOnClickListener { tool.action() }
     }

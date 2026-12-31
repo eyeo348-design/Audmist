@@ -20,6 +20,8 @@ import android.window.OnBackInvokedDispatcher
 import android.system.Os
 import android.os.ParcelFileDescriptor
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.text.InputType
 import android.view.Choreographer
 import android.widget.Button
@@ -810,6 +812,37 @@ class PlayTest(private val activity: Activity) {
         } else {
             landscape.detach()
             page?.visibility = View.VISIBLE
+        }
+        showSystemBars(!wide)
+    }
+
+    /** A dialog or leaving the app brings the bars back: hide them again. */
+    fun hideBarsAgain() {
+        if (turned) showSystemBars(false)
+    }
+
+    /**
+     * The turned editor takes the whole screen, as BandLab does: a swipe from
+     * the edge shows the bars for a moment.
+     */
+    private fun showSystemBars(show: Boolean) {
+        val window = activity.window
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bars = window.insetsController ?: return
+            if (show) {
+                bars.show(WindowInsets.Type.systemBars())
+            } else {
+                bars.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                bars.hide(WindowInsets.Type.systemBars())
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (show) {
+                View.SYSTEM_UI_FLAG_VISIBLE
+            } else {
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            }
         }
     }
 
