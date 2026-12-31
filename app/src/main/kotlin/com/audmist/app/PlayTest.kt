@@ -22,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.audmist.audio.OutputWatch
 import com.audmist.audio.PlaybackFocus
+import com.audmist.audio.contentDigest
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
 import com.audmist.core.AppLog
@@ -504,6 +505,10 @@ class PlayTest(private val activity: Activity) {
                 setOnClickListener { silenceSelection() }
             }, half)
         })
+        addView(Button(activity).apply {
+            text = "🔒 فحص الملف الأصلي"
+            setOnClickListener { checkOriginals() }
+        })
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -664,6 +669,8 @@ class PlayTest(private val activity: Activity) {
         original = null
         added.values.forEach { it.first.close() }
         added.clear()
+        digests.clear()
+        addedCount = 0
         preparing.text = ""
         timeline.show(null)
         PlaybackService.update(activity, null)
@@ -684,6 +691,7 @@ class PlayTest(private val activity: Activity) {
         controls.visibility = View.GONE
         time.text = "جاري التجهيز..."
         thread(name = "open-for-play") { open(uri, current) }
+        remember(uri, "الملف الأصلي", current)
     }
 
     private fun open(uri: Uri, current: Opening) {
@@ -996,6 +1004,7 @@ class PlayTest(private val activity: Activity) {
 
     private fun insertFile(uri: Uri) {
         val owner = opening ?: return
+        remember(uri, "الملف المضاف ${addedCount + 1}", owner)
         val format = original?.format ?: return
         val temp = File.createTempFile("insert", ".wav", activity.cacheDir)
         val file = "media/insert-${++addedCount}"
@@ -1099,6 +1108,59 @@ class PlayTest(private val activity: Activity) {
         val now = timebase.format(total)
         toast(if (now == length) "تم، والطول زي ما هو" else "الطول بقى $now بدل $length")
         return true
+    }
+
+    /* Proof that the files are only read: what was in them when they were opened */
+
+    private class Digest(val name: String, val value: String)
+
+    private val digests = LinkedHashMap<Uri, Digest>()
+
+    private fun digestOf(uri: Uri, isCancelled: () -> Boolean): String? = try {
+        activity.contentResolver.openInputStream(uri)?.use { contentDigest(it, isCancelled) }
+    } catch (e: Exception) {
+        AppLog.e("Original", "Cannot read for the digest", e)
+        null
+    }
+
+    private fun remember(uri: Uri, name: String, owner: Opening) {
+        thread(name = "digest", priority = Thread.MIN_PRIORITY) {
+            val value = digestOf(uri) { owner.cancelled } ?: return@thread
+            activity.runOnUiThread {
+                // The first one stays: it is from before any edit
+                if (opening === owner && !owner.cancelled) digests.getOrPut(uri) { Digest(name, value) }
+            }
+        }
+    }
+
+    private fun checkOriginals() {
+        val owner = opening
+        val before = digests.toMap()
+        if (owner == null || before.isEmpty()) {
+            toast("لسه بيقرا الملف، جرّب كمان شوية")
+            return
+        }
+        toast("بيفحص...")
+        thread(name = "digest-check") {
+            val lines = before.map { (uri, digest) ->
+                val now = digestOf(uri) { owner.cancelled }
+                val verdict = when (now) {
+                    digest.value -> "✅ زي ما هو"
+                    null -> "⚠️ مش قادر أقراه (اتمسح أو اتنقل؟)"
+                    else -> "❌ اتغير من برّه التطبيق"
+                }
+                AppLog.i("Original", "${digest.name}: $verdict ${digest.value.take(16)}")
+                "${digest.name}: $verdict\nبصمة: ${digest.value.take(16)}"
+            }
+            activity.runOnUiThread {
+                if (owner.cancelled) return@runOnUiThread
+                AlertDialog.Builder(activity)
+                    .setTitle("فحص الملف الأصلي")
+                    .setMessage(lines.joinToString("\n\n"))
+                    .setPositiveButton("تمام", null)
+                    .show()
+            }
+        }
     }
 
     /** Every step so far. Picking one goes there; the later ones stay until a new edit. */

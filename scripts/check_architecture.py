@@ -60,6 +60,24 @@ for module in ALLOWED:
             if not in_codec and RAW.search(code):
                 errors.append(f"{where}: raw bytes are only allowed in audio/codec")
 
+# The user's files are only ever read: no way to open one for writing. An export
+# will write new files, and gets its own exception here when it comes
+OPENS_A_DOCUMENT = re.compile(r"\b(openFileDescriptor|openAssetFileDescriptor|openTypedAssetFileDescriptor)\s*\(")
+READ_ONLY = re.compile(r',\s*"r"\s*\)')
+WRITES_A_DOCUMENT = re.compile(r"\b(openOutputStream|deleteDocument|renameDocument)\s*\(")
+
+for module in ALLOWED:
+    for source in (ROOT / module / "src/main").rglob("*"):
+        if source.suffix not in {".kt", ".java"}:
+            continue
+        for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
+            where = f"{source.relative_to(ROOT)}:{number}"
+            code = line.split("//")[0]
+            if OPENS_A_DOCUMENT.search(code) and not READ_ONLY.search(code):
+                errors.append(f'{where}: a user file is opened only with "r"')
+            if WRITES_A_DOCUMENT.search(code):
+                errors.append(f"{where}: user files are never written, deleted or renamed")
+
 if errors:
     print("Architecture check failed:")
     print("\n".join(errors))
