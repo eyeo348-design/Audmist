@@ -37,4 +37,5 @@
 - `release`: مصغّر بـ R8، وغير موقّع حتى الآن
 
 المعمارية وقواعد الوحدات: [ARCHITECTURE.md](ARCHITECTURE.md)
+خريطة الشاشات: [SCREENS.md](SCREENS.md)
 خطوات البناء من الهاتف: [BUILDING.md](BUILDING.md)
