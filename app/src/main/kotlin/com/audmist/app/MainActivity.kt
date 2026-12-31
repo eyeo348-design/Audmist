@@ -20,6 +20,8 @@ class MainActivity : Activity() {
             "${BuildConfig.COMMIT_HASH}\n${BuildConfig.COMMIT_NAME}"
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            // Room under the last row for the floating LOG button
+            setPadding(0, 0, 0, (48 * resources.displayMetrics.density).toInt())
         }
         if (BuildConfig.DEBUG) {
             val test = DecodeTest(this).also { decodeTest = it }

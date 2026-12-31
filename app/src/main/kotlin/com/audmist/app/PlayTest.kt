@@ -406,8 +406,16 @@ class PlayTest(private val activity: Activity) {
     /** One button a marker: a tap goes there, a long press changes it. */
     private val markerChips = LinearLayout(activity)
 
+    /** Gone without markers, so that it takes no place among the rows. */
+    private val markerRow = HorizontalScrollView(activity).apply {
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        visibility = View.GONE
+        addView(markerChips)
+    }
+
     private fun showMarkerChips() {
         markerChips.removeAllViews()
+        markerRow.visibility = if (history?.state?.markers.isNullOrEmpty()) View.GONE else View.VISIBLE
         val document = history ?: return
         for (marker in document.state.markers) {
             markerChips.addView(Button(activity).apply {
@@ -477,10 +485,7 @@ class PlayTest(private val activity: Activity) {
                 setOnClickListener { jumpToMarker(forward = true) }
             }, quarter)
         })
-        addView(HorizontalScrollView(activity).apply {
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            addView(markerChips)
-        })
+        addView(markerRow)
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)

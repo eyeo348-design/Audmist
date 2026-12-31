@@ -31,7 +31,14 @@ private fun addLogButton(activity: Activity) {
 
     val button = Button(activity).apply {
         text = "LOG"
-        alpha = 0.7f
+        // Small and faint: it floats over whatever is under it
+        alpha = 0.45f
+        textSize = 10f
+        minWidth = 0
+        minimumWidth = 0
+        minHeight = 0
+        minimumHeight = 0
+        setPadding(16, 8, 16, 8)
         setOnClickListener { activity.startActivity(Intent(activity, LogsActivity::class.java)) }
     }
     val overlay = FrameLayout(activity).apply {
