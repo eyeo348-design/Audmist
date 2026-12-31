@@ -168,9 +168,10 @@ class PlayTest(private val activity: Activity) {
         setOnClickListener {
             close()
             checkingSync = true
+            more = true
             panel.visibility = View.VISIBLE
             takeBack(true)
-            landscape.projectName = "اختبار المزامنة"
+            nameProject("اختبار المزامنة")
             load(ClickSource(), null, null)
             decodingOver = true
         }
@@ -314,7 +315,7 @@ class PlayTest(private val activity: Activity) {
         } ?: "مفيش تحديد"
         timeline.selection = selection
         timeline.looping = looping
-        if (turned) landscape.showTools(selection != null)
+        shown?.showTools(selection != null)
         controller?.setLoop(if (looping) selection ?: FrameRange(0, total) else null)
     }
 
@@ -700,24 +701,30 @@ class PlayTest(private val activity: Activity) {
     val panel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
+        addView(toEditor)
         addView(time)
         addView(preparing)
         addView(flash)
         addView(controls)
     }
 
-    /* The phone on its side */
+    /* The editor, upright and on its side */
 
-    private val landscape by lazy {
+    private val landscape by lazy { editor(upright = false) }
+    private val portrait by lazy { editor(upright = true) }
+
+    private fun editor(upright: Boolean): EditorLayout {
         val paste = BarTool("📋", "لصق", "يلصق آخر جزء اتنسخ") { paste() }
         val fadeIn = BarTool("◢", "Fade In", "الصوت يعلى بالتدريج") { fadeSelection(isIn = true) }
         val fadeOut = BarTool("◣", "Fade Out", "الصوت يوطى بالتدريج") { fadeSelection(isIn = false) }
-        val editor = LandscapeEditor(
-            activity, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
-            playButton, loopButton,
+        val editor = EditorLayout(
+            activity, upright, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
+            playButton, loopButton, seek,
             back = Tool("→") { back() },
-            export = Tool("⤴ تصدير") { toast("التصدير لسه متعملش، جاي في مهمته") },
-            history = Tool("📜 السجل") { showHistory() },
+            export = Tool(if (upright) "⤴" else "⤴ تصدير") { toast("التصدير لسه متعملش، جاي في مهمته") },
+            history = Tool(if (upright) "📜" else "📜 السجل") { showHistory() },
+            more = Tool("⋮") { showMore(true) },
+            flag = Tool("🚩") { addMarker() },
             zoom = listOf(
                 Tool("+") { timeline.zoom(2f) },
                 Tool("−") { timeline.zoom(0.5f) },
@@ -732,7 +739,6 @@ class PlayTest(private val activity: Activity) {
             afterPlay = listOf(
                 Tool("+5") { controller?.skip(5L * timebase.sampleRate) },
                 Tool("⏭") { jumpToMarker(forward = true) },
-                Tool("🚩") { addMarker() },
             ),
             plain = ToolSet(
                 pinned = BarTool("⛶", "تحديد الكل", "يحدد الملف كله") {
@@ -769,13 +775,18 @@ class PlayTest(private val activity: Activity) {
             ),
         )
         // The upright button listens already: both show the same height
-        val upright = timeline.onAmplitude
+        val others = timeline.onAmplitude
         timeline.onAmplitude = {
-            upright(it)
+            others(it)
             editor.showHeight(it)
         }
         editor.showHeight(timeline.amplitude)
-        editor
+        return editor
+    }
+
+    private fun nameProject(name: CharSequence) {
+        portrait.projectName = name
+        landscape.projectName = name
     }
 
     /* Going back: one layer a press, first the selection, then the file */
@@ -800,6 +811,7 @@ class PlayTest(private val activity: Activity) {
     fun back(): Boolean {
         if (panel.visibility != View.VISIBLE) return false
         when {
+            more && !turned && loadedSource != null && !checkingSync -> showMore(false)
             selection != null -> selections.clear()
             // Projects are not saved yet: leaving would lose the edits
             history?.isModified == true -> AlertDialog.Builder(activity)
@@ -818,36 +830,58 @@ class PlayTest(private val activity: Activity) {
         panel.visibility = View.GONE
     }
 
-    /** The upright page, hidden while the editor for a turned phone is up. */
+    /** The debug page, hidden while an editor is up. */
     var page: View? = null
-    val landscapeView: View get() = landscape.view
+    val editorViews: List<View> get() = listOf(portrait.view, landscape.view)
+    private var shown: EditorLayout? = null
     private var turned = false
+
+    /** Upright, the debug page was asked for, with everything the editor leaves out. */
+    private var more = false
+
+    private val toEditor = Button(activity).apply {
+        text = "↩ رجوع للمحرر"
+        visibility = View.GONE
+        setOnClickListener { showMore(false) }
+    }
+
+    private fun showMore(show: Boolean) {
+        more = show
+        arrange()
+    }
 
     /** Picks the layout for how the phone is held. Without a file there is one page. */
     fun arrange() {
-        val wide = loadedSource != null &&
+        val loaded = loadedSource != null
+        val sideways = loaded &&
             activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        if (wide == turned) return
-        turned = wide
-        timeline.centred = wide
-        fitTime(wide)
-        if (wide) {
-            landscape.showTools(selection != null)
-            landscape.attach()
-            page?.visibility = View.GONE
-        } else {
-            landscape.detach()
-            page?.visibility = View.VISIBLE
+        val wanted = when {
+            !loaded -> null
+            sideways -> landscape
+            more -> null
+            else -> portrait
         }
-        showSystemBars(!wide)
+        // The test of synchronisation has nothing to edit: it stays on its page
+        toEditor.visibility = if (loaded && wanted == null && !checkingSync) View.VISIBLE else View.GONE
+        if (wanted === shown) return
+        shown?.detach()
+        shown = wanted
+        turned = sideways
+        // On its side the line stays in the middle; upright, a finger drag still selects
+        timeline.centred = sideways
+        fitTime(wanted != null)
+        wanted?.showTools(selection != null)
+        wanted?.attach()
+        page?.visibility = if (wanted == null) View.VISIBLE else View.GONE
+        showSystemBars(!sideways)
     }
 
-    /** The time takes one small line on its side, and its full form upright. */
-    private fun fitTime(wide: Boolean) {
-        time.isSingleLine = wide
-        time.textSize = if (wide) 13f else 14f
+    /** In an editor the time takes one small line; on the page its full form. */
+    private fun fitTime(compact: Boolean) {
+        time.isSingleLine = compact
+        time.textSize = if (compact) 13f else 14f
         time.textDirection = View.TEXT_DIRECTION_LTR
-        if (wide) time.setPadding(0, 0, 0, 0) else time.setPadding(24, 8, 24, 8)
+        if (compact) time.setPadding(0, 0, 0, 0) else time.setPadding(24, 8, 24, 8)
         // Also while paused, when nothing else would write it again
         showPosition()
     }
@@ -966,9 +1000,10 @@ class PlayTest(private val activity: Activity) {
         controller?.close()
         controller = null
         loadedSource = null
+        more = false
         arrange()
         takeBack(false)
-        landscape.projectName = ""
+        nameProject("")
         history = null
         heardClips = null
         clipboard = null
@@ -1017,7 +1052,7 @@ class PlayTest(private val activity: Activity) {
                 null
             } ?: return@thread
             activity.runOnUiThread {
-                if (opening === owner && !owner.cancelled) landscape.projectName = name.substringBeforeLast('.')
+                if (opening === owner && !owner.cancelled) nameProject(name.substringBeforeLast('.'))
             }
         }
     }
@@ -1792,7 +1827,7 @@ class PlayTest(private val activity: Activity) {
             flash.visibility = if (lit) View.VISIBLE else View.INVISIBLE
         }
         // On its side the bar is short: the time alone, on one line
-        time.text = if (turned) clock(position) else "${clock(position)}\nعينة $position — دوس للانتقال"
+        time.text = if (shown != null) clock(position) else "${clock(position)}\nعينة $position — دوس للانتقال"
         timeline.playhead = position
         seek.progress = if (total > 0) (position * seek.max / total).toInt() else 0
     }

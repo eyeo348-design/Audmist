@@ -56,7 +56,7 @@ class MainActivity : Activity() {
             addView(page)
             playTest?.let {
                 it.page = page
-                addView(it.landscapeView)
+                for (editor in it.editorViews) addView(editor)
             }
         })
     }

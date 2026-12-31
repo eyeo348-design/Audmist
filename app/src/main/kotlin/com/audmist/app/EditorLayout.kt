@@ -35,15 +35,17 @@ class BarTool(val icon: String, val name: String, val hint: String, val action: 
 class ToolSet(val pinned: BarTool, val groups: List<List<BarTool>>)
 
 /**
- * The editor for a phone on its side, made for it instead of squeezing the
- * upright page: the wave has the whole width of the screen, with the tools for
- * what is selected in a strip under it and the transport along the bottom.
+ * The editor, made once for a phone held [upright] and once for one on its
+ * side, with the same tools. Upright, everything is stacked: the bar, the wave,
+ * then the tools down to the transport under the thumb. On its side the wave
+ * has the width, with the zoom in a column beside it.
  *
  * The views that hold a state (the wave, the time, play, undo) are not made
- * twice: they are borrowed from the upright page and given back.
+ * twice: they are borrowed from the debug page and given back.
  */
-class LandscapeEditor(
+class EditorLayout(
     private val context: Context,
+    private val upright: Boolean,
     private val time: View,
     private val preparing: View,
     private val selectionLabel: View,
@@ -53,10 +55,15 @@ class LandscapeEditor(
     private val wave: View,
     private val play: View,
     private val loop: View,
+    /** The bar under the wave that moves along the file; only used upright. */
+    private val seek: View,
     back: Tool,
     export: Tool,
     history: Tool,
-    /** Down the side of the wave: how much of the sound is on screen. */
+    /** Opens the page of everything else; only shown upright. */
+    more: Tool,
+    flag: Tool,
+    /** Down the side of the wave, or in a row under it: how much of the sound is on screen. */
     private val zoom: List<Tool>,
     fitSelection: Tool,
     height: Tool,
@@ -90,6 +97,7 @@ class LandscapeEditor(
     private val waveSlot = FrameLayout(context)
     private val playSlot = FrameLayout(context)
     private val loopSlot = FrameLayout(context)
+    private val seekSlot = FrameLayout(context)
 
     private val pinned = FrameLayout(context)
     private val tools = LinearLayout(context).apply { isBaselineAligned = false }
@@ -112,63 +120,109 @@ class LandscapeEditor(
         heightButton.text = "↕ ×${"%.0f".format(Locale.US, times)}"
     }
 
+    private val zoomButtons = zoom.map { button(it) } + fitButton + heightButton
+
+    private val toolbar = LinearLayout(context).apply {
+        setBackgroundColor(BAR_COLOR)
+        gravity = Gravity.CENTER_VERTICAL
+        addView(pinned, LinearLayout.LayoutParams(dp(72), WRAP))
+        addView(divider())
+        addView(scroll, share(1f))
+    }
+
     val view: View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         // The order of time, whatever the language of the phone
         layoutDirection = View.LAYOUT_DIRECTION_LTR
         visibility = View.GONE
 
-        // Read from the right, as Arabic is: back first, export last
-        addView(LinearLayout(context).apply {
+        val name = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
+            addView(title)
+            addView(timeSlot)
+        }
+        // Not built yet: shown faint, in the place it will have
+        val exportButton = button(export).apply { alpha = 0.45f }
+
+        // Read from the right, as Arabic is: back first
+        val top = LinearLayout(context).apply {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_VERTICAL
-            addView(button(back), LinearLayout.LayoutParams(dp(52), WRAP))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(8), 0, dp(8), 0)
-                addView(title)
-                addView(timeSlot)
-            }, share(3.4f))
-            addView(preparingSlot, share(0.7f))
-            addView(selectionSlot, share(1.8f))
-            addView(redoSlot, share(1.2f))
-            addView(undoSlot, share(1.2f))
-            addView(button(history), share(1f))
-            // Not built yet: shown faint, in the place it will have
-            addView(button(export).apply { alpha = 0.45f }, share(1f))
-        }, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
-        // Zoom and fit beside the wave, under the right thumb, as few pixels wide as will do
-        addView(LinearLayout(context).apply {
-            isBaselineAligned = false
-            addView(waveSlot, LinearLayout.LayoutParams(0, MATCH, 1f))
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundColor(BAR_COLOR)
-                // They share the height of the wave, whatever it is
-                for (one in zoom.map { button(it) } + fitButton + heightButton) {
-                    one.minimumHeight = 0
-                    addView(one, LinearLayout.LayoutParams(MATCH, 0, 1f))
-                }
-            }, LinearLayout.LayoutParams(dp(56), MATCH))
-        }, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        addView(LinearLayout(context).apply {
-            setBackgroundColor(BAR_COLOR)
-            gravity = Gravity.CENTER_VERTICAL
-            addView(pinned, LinearLayout.LayoutParams(dp(72), WRAP))
-            addView(divider())
-            addView(scroll, share(1f))
-        }, LinearLayout.LayoutParams(MATCH, WRAP))
+        if (upright) {
+            top.addView(button(back), LinearLayout.LayoutParams(dp(48), WRAP))
+            top.addView(name, share(1f))
+            top.addView(button(history), LinearLayout.LayoutParams(dp(48), WRAP))
+            top.addView(exportButton, LinearLayout.LayoutParams(dp(48), WRAP))
+            top.addView(button(more), LinearLayout.LayoutParams(dp(48), WRAP))
 
-        addView(LinearLayout(context).apply {
-            // The floating LOG button sits in this corner
-            setPadding(0, 0, dp(48), 0)
-            for (tool in transport) addView(button(tool), share(1f))
-            addView(playSlot, share(1.6f))
-            addView(loopSlot, share(1.6f))
-            for (tool in afterPlay) addView(button(tool), share(1f))
-        }, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(row(View.LAYOUT_DIRECTION_RTL).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(selectionSlot, share(2f))
+                addView(preparingSlot, share(1f))
+            })
+            addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(waveSlot, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            addView(seekSlot, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(row().apply { for (one in zoomButtons) addView(one, share(1f)) })
+            addView(row().apply {
+                addView(undoSlot, share(1.4f))
+                addView(loopSlot, share(1.3f))
+                addView(button(flag), share(0.8f))
+                addView(redoSlot, share(1.4f))
+            })
+            addView(toolbar, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(row().apply {
+                // Room for the floating LOG button, and as much again to stay centred
+                setPadding(dp(48), 0, dp(48), 0)
+                gravity = Gravity.CENTER_VERTICAL
+                for (tool in transport) addView(button(tool), share(1f))
+                addView(playSlot, share(2f))
+                for (tool in afterPlay) addView(button(tool), share(1f))
+            })
+        } else {
+            top.addView(button(back), LinearLayout.LayoutParams(dp(52), WRAP))
+            top.addView(name, share(3.4f))
+            top.addView(preparingSlot, share(0.7f))
+            top.addView(selectionSlot, share(1.8f))
+            top.addView(redoSlot, share(1.2f))
+            top.addView(undoSlot, share(1.2f))
+            top.addView(button(history), share(1f))
+            top.addView(exportButton, share(1f))
+
+            addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
+            // Zoom and fit beside the wave, under the right thumb, as few pixels wide as will do
+            addView(LinearLayout(context).apply {
+                isBaselineAligned = false
+                addView(waveSlot, LinearLayout.LayoutParams(0, MATCH, 1f))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(BAR_COLOR)
+                    // They share the height of the wave, whatever it is
+                    for (one in zoomButtons) {
+                        one.minimumHeight = 0
+                        addView(one, LinearLayout.LayoutParams(MATCH, 0, 1f))
+                    }
+                }, LinearLayout.LayoutParams(dp(56), MATCH))
+            }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            addView(toolbar, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(row().apply {
+                // The floating LOG button sits in this corner
+                setPadding(0, 0, dp(48), 0)
+                for (tool in transport) addView(button(tool), share(1f))
+                addView(playSlot, share(1.6f))
+                addView(loopSlot, share(1.6f))
+                for (tool in afterPlay + flag) addView(button(tool), share(1f))
+            })
+        }
+    }
+
+    private fun row(direction: Int = View.LAYOUT_DIRECTION_LTR) = LinearLayout(context).apply {
+        layoutDirection = direction
+        isBaselineAligned = false
     }
 
     /** Puts every borrowed view back where it was taken from. */
@@ -185,6 +239,7 @@ class LandscapeEditor(
         borrow(wave, waveSlot, MATCH)
         borrow(play, playSlot)
         borrow(loop, loopSlot)
+        if (upright) borrow(seek, seekSlot)
         view.visibility = View.VISIBLE
     }
 
