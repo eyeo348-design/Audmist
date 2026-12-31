@@ -17,7 +17,12 @@ fun edit(label: String, mergeKey: String? = null, change: Project.() -> Project)
     }
 
 /** Copied audio: clips placed from the start of the copied stretch, silence included. */
-data class Clipboard(val length: Long, val clips: List<Clip>)
+data class Clipboard(
+    val length: Long,
+    val clips: List<Clip>,
+    /** What the clips read from, so that pasting works where a source is not yet listed. */
+    val sources: List<Source> = emptyList(),
+)
 
 /** Cuts the clip under [frame] in two. */
 fun Project.split(trackId: Long, frame: Long): Project {
@@ -98,7 +103,7 @@ fun Project.copyOf(trackId: Long, range: FrameRange): Clipboard {
         if (start >= end) return@mapNotNull null
         clip.piece(FrameRange(start, end), clip.id).copy(position = start - range.start)
     }
-    return Clipboard(range.length, clips)
+    return Clipboard(range.length, clips, sources.filter { source -> clips.any { it.sourceId == source.id } })
 }
 
 /**
@@ -107,16 +112,28 @@ fun Project.copyOf(trackId: Long, range: FrameRange): Clipboard {
  */
 fun Project.paste(trackId: Long, at: Long, clipboard: Clipboard, insert: Boolean = true): Project {
     if (clipboard.length == 0L) return this
+    // Sources are matched by their file: an id can be given again after an undo
+    var project = this
+    val ids = clipboard.sources.associate { source ->
+        if (project.sources.none { it.file == source.file }) {
+            project = project.addSource(source.file, source.name, source.sampleRate, source.channels, source.frames)
+        }
+        source.id to project.sources.first { it.file == source.file }.id
+    }
+    return project.place(trackId, at, clipboard.length, clipboard.clips.map { it.copy(sourceId = ids[it.sourceId] ?: it.sourceId) }, insert)
+}
+
+private fun Project.place(trackId: Long, at: Long, length: Long, clips: List<Clip>, insert: Boolean): Project {
     val cleared = if (insert) {
         split(trackId, at)
     } else {
-        delete(FrameRange(at, at + clipboard.length), setOf(trackId))
+        delete(FrameRange(at, at + length), setOf(trackId))
     }
     var next = cleared.nextId
     val existing = cleared.requireTrack(trackId).clips.map {
-        if (insert && it.position >= at) it.copy(position = it.position + clipboard.length) else it
+        if (insert && it.position >= at) it.copy(position = it.position + length) else it
     }
-    val pasted = clipboard.clips.map { it.copy(id = next++, position = at + it.position) }
+    val pasted = clips.map { it.copy(id = next++, position = at + it.position) }
     return cleared.replaceClips(trackId, (existing + pasted).sortedBy { it.position }, next)
 }
 

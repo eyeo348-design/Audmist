@@ -1,13 +1,19 @@
 package com.audmist.core
 
 /**
- * What a track sounds like: the clips of one sound in their places, silence
- * between them. Nothing is copied or written, so an edit of hours of audio is
- * instant. Gain and fades are not applied yet. Closing it leaves [original]
- * open: whoever opened that closes it, after every edit is gone.
+ * What a track sounds like: its clips in their places, silence between them.
+ * [sourceOf] gives the sound a clip reads, already in [format]. Nothing is copied or written, so an edit of hours of audio is
+ * instant. Gain and fades are not applied yet. Closing it leaves the sources
+ * open: whoever opened them closes them, after every edit is gone.
  */
-class ClipsSource(private val original: AudioSource, private val clips: List<Clip>) : AudioSource {
-    override val format get() = original.format
+class ClipsSource(
+    override val format: AudioFormat,
+    private val clips: List<Clip>,
+    private val sourceOf: (Clip) -> AudioSource,
+) : AudioSource {
+    /** For clips that all read the same sound. */
+    constructor(original: AudioSource, clips: List<Clip>) : this(original.format, clips, { original })
+
     override val totalFrames: Long = clips.lastOrNull()?.end ?: 0
 
     override fun read(startFrame: Long, buffer: AudioBuffer): Outcome<Int> {
@@ -28,7 +34,7 @@ class ClipsSource(private val original: AudioSource, private val clips: List<Cli
             var done = 0
             while (done < length) {
                 part.frames = length - done
-                val result = original.read(clip.range.start + from - clip.position + done, part)
+                val result = sourceOf(clip).read(clip.range.start + from - clip.position + done, part)
                 if (result is Outcome.Failure) return result
                 if (part.frames == 0) return Outcome.Failure(AppError.CorruptedData())
                 val got = minOf(part.frames, length - done)

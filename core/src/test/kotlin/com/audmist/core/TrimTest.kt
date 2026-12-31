@@ -117,6 +117,32 @@ class TrimTest {
     }
 
     @Test
+    fun anotherSoundIsHeardWhereItIsInserted() {
+        val project = Project("p", original.format.sampleRate)
+            .addSource("media/a", "a", original.format.sampleRate, original.format.channels, original.totalFrames)
+            .addTrack("1")
+        val added = project.addClip(project.tracks[0].id, project.sources[0].id, 0)
+        val track = added.tracks[0].id
+        // The other sound is the same one from frame 200: enough to tell them apart
+        val other = ClipsSource(original, cropped(200, 208))
+        val entry = Source(0, "media/b", "b", original.format.sampleRate, original.format.channels, 8)
+        val clipboard = Clipboard(8, listOf(Clip(0, 0, FrameRange(0, 8), 0)), listOf(entry))
+
+        val edited = added.paste(track, 100, clipboard)
+        val file = edited.sources.associate { it.id to it.file }
+        val source = ClipsSource(original.format, edited.tracks[0].clips) {
+            if (file[it.sourceId] == "media/b") other else original
+        }
+
+        assertEquals(2, edited.sources.size)
+        assertEquals(original.totalFrames + 8, source.totalFrames)
+        assertArrayEquals(read(other, 0, 8), read(source, 100, 8), 0f)
+        assertArrayEquals(read(original, 100, 4), read(source, 108, 4), 0f)
+        // Pasted again, the source is not listed twice
+        assertEquals(2, edited.paste(track, 0, clipboard).sources.size)
+    }
+
+    @Test
     fun closingTheEditLeavesTheOriginalOpen() {
         ClipsSource(original, cropped(0, 10)).close()
         original.borrowed().close()

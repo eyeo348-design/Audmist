@@ -152,23 +152,24 @@ class PeakData private constructor(
      * again. Where a clip starts in the middle of 256 frames, a neighbouring
      * peak may show: it is off by less than that.
      */
-    fun arranged(clips: List<Clip>): PeakData {
+    fun arranged(clips: List<Clip>, summaryOf: (Clip) -> PeakData = { this }): PeakData {
         val length = clips.lastOrNull()?.end ?: 0
         val entries = entriesFor(length)
         val result = Array(channels) { Level(entries) }
         for (c in 0 until channels) {
-            val from = levels[0][c]
             val into = result[c]
             val touched = BooleanArray(entries)
             for (clip in clips) {
                 if (clip.isSilent) continue
+                val summary = summaryOf(clip)
+                val from = summary.levels[0][c]
                 var frame = clip.position
                 while (frame < clip.end) {
                     val entry = (frame / BUCKET).toInt()
                     val end = min((entry + 1L) * BUCKET, clip.end)
                     val source = clip.range.start + frame - clip.position
                     val first = (source / BUCKET).toInt()
-                    val last = ((min(source + end - frame, totalFrames) + BUCKET - 1) / BUCKET).toInt()
+                    val last = ((min(source + end - frame, summary.totalFrames) + BUCKET - 1) / BUCKET).toInt()
                     var power = 0.0
                     for (i in first until last) {
                         if (!touched[entry] || from.min[i] < into.min[entry]) into.min[entry] = from.min[i]

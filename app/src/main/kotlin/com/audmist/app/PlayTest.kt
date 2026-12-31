@@ -33,6 +33,10 @@ import com.audmist.core.edit
 import com.audmist.core.cropTo
 import com.audmist.core.delete
 import com.audmist.core.Clipboard
+import com.audmist.core.Clip
+import com.audmist.core.Source
+import com.audmist.core.withChannels
+import com.audmist.core.resampledTo
 import com.audmist.core.copyOf
 import com.audmist.core.paste
 import com.audmist.core.pasteOver
@@ -67,6 +71,8 @@ import kotlin.concurrent.thread
 import kotlin.coroutines.cancellation.CancellationException
 
 private const val PICK_FOR_PLAY = 2
+private const val PICK_TO_INSERT = 3
+private const val ORIGINAL = "media/original"
 private const val METER_FLOOR_DB = -48f
 private const val DELAY_KEY = "extra_delay_ms"
 
@@ -170,12 +176,16 @@ class PlayTest(private val activity: Activity) {
     val button = Button(activity).apply {
         text = "تشغيل ملف"
         setOnClickListener {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*")
-                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/ogg", "video/mp4"))
-            activity.startActivityForResult(pick, PICK_FOR_PLAY)
+            pickAudio(PICK_FOR_PLAY)
         }
+    }
+
+    private fun pickAudio(request: Int) {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("audio/*", "application/ogg", "video/mp4"))
+        activity.startActivityForResult(pick, request)
     }
 
     private val time = TextView(activity).apply {
@@ -469,6 +479,18 @@ class PlayTest(private val activity: Activity) {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(Button(activity).apply {
+                text = "➕ إدراج ملف"
+                setOnClickListener { chooseInsert() }
+            }, half)
+            addView(Button(activity).apply {
+                text = "➕ سكوت ثانية"
+                setOnClickListener { insertSilence() }
+            }, half)
+        })
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
                 text = "🗑 حذف المحدد"
                 setOnClickListener { deleteSelection() }
             }, half)
@@ -631,9 +653,12 @@ class PlayTest(private val activity: Activity) {
         history = null
         clipboard = null
         pasted = null
+        inserting = false
         // After the player: its thread may still be reading for a moment
         original?.close()
         original = null
+        added.values.forEach { it.first.close() }
+        added.clear()
         preparing.text = ""
         timeline.show(null)
         PlaybackService.update(activity, null)
@@ -644,7 +669,9 @@ class PlayTest(private val activity: Activity) {
 
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data ?: return
-        if (requestCode != PICK_FOR_PLAY || resultCode != Activity.RESULT_OK) return
+        if (resultCode != Activity.RESULT_OK) return
+        if (requestCode == PICK_TO_INSERT) insertFile(uri)
+        if (requestCode != PICK_FOR_PLAY) return
         close()
         checkingSync = false
         val current = Opening().also { opening = it }
@@ -848,7 +875,7 @@ class PlayTest(private val activity: Activity) {
     private fun documentOf(source: AudioSource): History<Project> {
         val format = source.format
         val project = Project("play", format.sampleRate)
-            .addSource("media/original", "original", format.sampleRate, format.channels, source.totalFrames)
+            .addSource(ORIGINAL, "original", format.sampleRate, format.channels, source.totalFrames)
             .addTrack("1")
         return History(project.addClip(project.tracks[0].id, project.sources[0].id, 0))
     }
@@ -924,20 +951,106 @@ class PlayTest(private val activity: Activity) {
         toast("اتنسخ ${timebase.format(range.length)}. حط المؤشر واضغط لصق")
     }
 
-    /** At the playhead, or in the place of the selection. */
     private fun paste() {
         val copied = clipboard
         if (copied == null) {
             toast("انسخ جزء الأول")
             return
         }
+        put(copied, "Paste")
+    }
+
+    /** A second of silence, to leave room or to take a breath. */
+    private fun insertSilence() {
+        val document = document() ?: return
+        val source = document.state.sources.firstOrNull { it.file == ORIGINAL } ?: return
+        val length = minOf(timebase.sampleRate.toLong(), source.frames)
+        val quiet = Clip(0, source.id, FrameRange(0, length), 0, isSilent = true)
+        put(Clipboard(length, listOf(quiet), listOf(source)), "Insert silence")
+    }
+
+    /* Another file in the middle of this one */
+
+    /** The inserted files by their name in the project, each already in the shape of the first. */
+    private val added = HashMap<String, Pair<AudioSource, PeakData>>()
+    private var addedCount = 0
+    private var inserting = false
+    private var insertAt: Long? = null
+
+    private fun chooseInsert() {
+        if (inserting) {
+            toast("لسه بيجهز الملف اللي قبله")
+            return
+        }
+        val current = controller ?: return
+        if (document() == null) return
+        // Where the line is now: it may move while the other file is picked
+        insertAt = playhead?.frameAt(System.nanoTime()) ?: current.state.position
+        pickAudio(PICK_TO_INSERT)
+    }
+
+    private fun insertFile(uri: Uri) {
+        val owner = opening ?: return
+        val format = original?.format ?: return
+        val temp = File.createTempFile("insert", ".wav", activity.cacheDir)
+        val file = "media/insert-${++addedCount}"
+        inserting = true
+        preparing.text = "بيجهز الملف المضاف..."
+        thread(name = "insert") {
+            var converted: AudioSource? = null
+            fun finish(problem: String) = activity.runOnUiThread {
+                if (opening !== owner || owner.cancelled) return@runOnUiThread
+                inserting = false
+                preparing.text = problem
+            }
+            try {
+                val opened = outcomeOf { activity.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open file") }
+                    .flatMap { picked -> picked.use { openAudio(it, temp, { owner.cancelled }) } }
+                opened.fold(
+                    onSuccess = { audio ->
+                        val source = SharedSource(audio.source.withChannels(format.channels).resampledTo(format.sampleRate))
+                        converted = source
+                        extractPeaks(source, { owner.cancelled }).fold(
+                            onSuccess = { peaks ->
+                                activity.runOnUiThread {
+                                    if (opening !== owner || owner.cancelled) {
+                                        source.close()
+                                        return@runOnUiThread
+                                    }
+                                    inserting = false
+                                    preparing.text = if (audio.isIncomplete) "الملف المضاف مش كامل" else ""
+                                    added[file] = source to peaks
+                                    val length = source.totalFrames
+                                    val entry = Source(0, file, "insert", format.sampleRate, format.channels, length)
+                                    val clips = listOf(Clip(0, 0, FrameRange(0, length), 0))
+                                    put(Clipboard(length, clips, listOf(entry)), "Insert", insertAt)
+                                }
+                            },
+                            onFailure = {
+                                source.close()
+                                finish(it.userMessage())
+                            },
+                        )
+                    },
+                    onFailure = { finish(it.userMessage()) },
+                )
+            } catch (e: CancellationException) {
+                converted?.close()
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+
+    /** At [spot] or the playhead, or in the place of the selection. */
+    private fun put(copied: Clipboard, label: String, spot: Long? = null) {
         val current = controller ?: return
         val chosen = selection
         val over = chosen?.takeIf { it != pasted }
         val at = over?.start
             ?: chosen?.end
-            ?: (playhead?.frameAt(System.nanoTime()) ?: current.state.position).coerceIn(0, total)
-        val done = change("Paste") {
+            ?: (spot ?: playhead?.frameAt(System.nanoTime()) ?: current.state.position).coerceIn(0, total)
+        val done = change(label) {
             val track = tracks[0].id
             if (over != null) pasteOver(track, over, copied) else paste(track, at, copied)
         }
@@ -996,11 +1109,14 @@ class PlayTest(private val activity: Activity) {
     private fun showEdit() {
         val source = original ?: return
         val whole = summary ?: return
-        val clips = history?.state?.tracks?.single()?.clips ?: return
+        val project = history?.state ?: return
+        val clips = project.tracks.single().clips
+        val files = project.sources.associate { it.id to it.file }
+        fun other(clip: Clip) = added[files[clip.sourceId]]
         // The untouched file needs no list
-        val untouched = clips.size == 1 && !clips[0].isSilent && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
-        present(if (untouched) source.borrowed() else ClipsSource(source, clips))
-        timeline.peaks = if (untouched) whole else whole.arranged(clips)
+        val untouched = clips.size == 1 && !clips[0].isSilent && files[clips[0].sourceId] == ORIGINAL && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
+        present(if (untouched) source.borrowed() else ClipsSource(source.format, clips) { other(it)?.first ?: source })
+        timeline.peaks = if (untouched) whole else whole.arranged(clips) { other(it)?.second ?: whole }
     }
 
     private fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
