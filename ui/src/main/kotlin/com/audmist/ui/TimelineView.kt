@@ -2,6 +2,7 @@ package com.audmist.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -245,7 +246,14 @@ class TimelineView(
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(widthSpec), (200 * density).toInt())
+        // On its side a phone is short: the wave leaves room for the buttons
+        val tall = minOf(200f, resources.configuration.screenHeightDp * 0.48f)
+        setMeasuredDimension(MeasureSpec.getSize(widthSpec), (tall * density).toInt())
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        requestLayout()
     }
 
     /** A finger that stays put starts selecting. */

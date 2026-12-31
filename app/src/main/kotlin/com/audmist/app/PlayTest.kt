@@ -23,6 +23,7 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -76,6 +77,7 @@ import com.audmist.core.Timebase
 import com.audmist.core.flatMap
 import com.audmist.core.fold
 import com.audmist.core.outcomeOf
+import com.audmist.ui.AdaptiveColumns
 import com.audmist.ui.TimelineView
 import com.audmist.ui.userMessage
 import java.io.File
@@ -442,8 +444,8 @@ class PlayTest(private val activity: Activity) {
         showMarkerChips()
     }
 
-    private val controls = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
+    // The wave across the screen; the rows under it go two by two when turned
+    private val controls = AdaptiveColumns(activity, fullWidth = 1).apply {
         addView(timeline)
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -1260,7 +1262,7 @@ class PlayTest(private val activity: Activity) {
         }
         AlertDialog.Builder(activity)
             .setTitle("مستوى صوت المحدد")
-            .setView(content)
+            .setView(ScrollView(activity).apply { addView(content) })
             .setPositiveButton("تطبيق") { _, _ ->
                 // Another file may have been opened meanwhile
                 if (history !== document) return@setPositiveButton

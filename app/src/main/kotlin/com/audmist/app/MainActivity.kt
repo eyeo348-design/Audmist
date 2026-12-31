@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.audmist.core.AppLog
+import com.audmist.ui.AdaptiveColumns
 import com.audmist.ui.homeView
 
 class MainActivity : Activity() {
@@ -22,12 +23,14 @@ class MainActivity : Activity() {
         }
         if (BuildConfig.DEBUG) {
             val test = DecodeTest(this).also { decodeTest = it }
-            layout.addView(test.button)
-            layout.addView(test.formatsButton)
-            layout.addView(test.progress)
             val player = PlayTest(this).also { playTest = it }
-            layout.addView(player.button)
-            layout.addView(player.syncButton)
+            layout.addView(AdaptiveColumns(this).apply {
+                addView(test.button)
+                addView(test.formatsButton)
+                addView(player.button)
+                addView(player.syncButton)
+            })
+            layout.addView(test.progress)
             layout.addView(player.panel)
             layout.addView(test.result)
         }

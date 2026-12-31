@@ -52,8 +52,11 @@ class LogsActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
-            addView(firstRow)
-            addView(secondRow)
+            // Side by side when the phone is turned, to leave the log its height
+            addView(AdaptiveColumns(context).apply {
+                addView(firstRow)
+                addView(secondRow)
+            })
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         })
     }
