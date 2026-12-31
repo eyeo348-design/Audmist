@@ -1,12 +1,15 @@
 package com.audmist.app
 
 import android.content.Context
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -33,6 +36,8 @@ class LandscapeEditor(
     private val wave: View,
     private val play: View,
     private val loop: View,
+    back: Tool,
+    export: Tool,
     history: Tool,
     transport: List<Tool>,
     afterPlay: List<Tool>,
@@ -41,6 +46,19 @@ class LandscapeEditor(
 ) {
     private val density = context.resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).toInt()
+
+    private val title = TextView(context).apply {
+        textSize = 15f
+        isSingleLine = true
+        ellipsize = TextUtils.TruncateAt.MIDDLE
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+    }
+
+    var projectName: CharSequence
+        get() = title.text
+        set(value) {
+            title.text = value
+        }
 
     private val timeSlot = FrameLayout(context)
     private val preparingSlot = FrameLayout(context)
@@ -61,14 +79,24 @@ class LandscapeEditor(
         layoutDirection = View.LAYOUT_DIRECTION_LTR
         visibility = View.GONE
 
+        // Read from the right, as Arabic is: back first, export last
         addView(LinearLayout(context).apply {
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            addView(timeSlot, share(2f))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(button(back), LinearLayout.LayoutParams(dp(52), WRAP))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), 0, dp(8), 0)
+                addView(title)
+                addView(timeSlot)
+            }, share(2.4f))
             addView(preparingSlot, share(1f))
             addView(selectionSlot, share(2f))
-            addView(undoSlot, share(1.3f))
-            addView(redoSlot, share(1.3f))
+            addView(redoSlot, share(1.2f))
+            addView(undoSlot, share(1.2f))
             addView(button(history), share(1f))
+            // Not built yet: shown faint, in the place it will have
+            addView(button(export).apply { alpha = 0.45f }, share(1f))
         }, LinearLayout.LayoutParams(MATCH, WRAP))
 
         addView(LinearLayout(context).apply {

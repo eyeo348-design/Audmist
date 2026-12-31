@@ -13,6 +13,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.system.Os
 import android.os.ParcelFileDescriptor
 import android.view.View
@@ -158,6 +162,8 @@ class PlayTest(private val activity: Activity) {
             close()
             checkingSync = true
             panel.visibility = View.VISIBLE
+            takeBack(true)
+            landscape.projectName = "اختبار المزامنة"
             load(ClickSource(), null, null)
             decodingOver = true
         }
@@ -705,6 +711,8 @@ class PlayTest(private val activity: Activity) {
         LandscapeEditor(
             activity, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
             playButton, loopButton,
+            back = Tool("→") { back() },
+            export = Tool("⤴ تصدير") { toast("التصدير لسه متعملش، جاي في مهمته") },
             history = Tool("📜 السجل") { showHistory() },
             transport = listOf(
                 Tool("⏮") { jumpToMarker(forward = false) },
@@ -742,6 +750,46 @@ class PlayTest(private val activity: Activity) {
                 Tool("✕ التحديد") { selections.clear() },
             ),
         )
+    }
+
+    /* Going back: one layer a press, first the selection, then the file */
+
+    private var backCallback: Any? = null
+
+    /** On Android 13 and later the back gesture is taken only while there is something to close. */
+    private fun takeBack(take: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val registered = backCallback as OnBackInvokedCallback?
+        if (take && registered == null) {
+            val callback = OnBackInvokedCallback { back() }
+            activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            backCallback = callback
+        } else if (!take && registered != null) {
+            activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(registered)
+            backCallback = null
+        }
+    }
+
+    /** False when nothing is open, so that back leaves the app as usual. */
+    fun back(): Boolean {
+        if (panel.visibility != View.VISIBLE) return false
+        when {
+            selection != null -> selections.clear()
+            // Projects are not saved yet: leaving would lose the edits
+            history?.isModified == true -> AlertDialog.Builder(activity)
+                .setTitle("تقفل الملف؟")
+                .setMessage("التعديلات لسه مبتتحفظش، وهتضيع.")
+                .setPositiveButton("اقفل") { _, _ -> leave() }
+                .setNegativeButton("كمّل شغل", null)
+                .show()
+            else -> leave()
+        }
+        return true
+    }
+
+    private fun leave() {
+        close()
+        panel.visibility = View.GONE
     }
 
     /** The upright page, hidden while the editor for a turned phone is up. */
@@ -850,6 +898,8 @@ class PlayTest(private val activity: Activity) {
         controller = null
         loadedSource = null
         arrange()
+        takeBack(false)
+        landscape.projectName = ""
         history = null
         heardClips = null
         clipboard = null
@@ -883,6 +933,24 @@ class PlayTest(private val activity: Activity) {
         time.text = "جاري التجهيز..."
         thread(name = "open-for-play") { open(uri, current) }
         remember(uri, "الملف الأصلي", current)
+        takeBack(true)
+        showName(uri, current)
+    }
+
+    /** The name of the file without its extension, to head the editor. */
+    private fun showName(uri: Uri, owner: Opening) {
+        thread(name = "file-name") {
+            val name = try {
+                activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            } catch (e: Exception) {
+                AppLog.e("PlayTest", "No name for the file", e)
+                null
+            } ?: return@thread
+            activity.runOnUiThread {
+                if (opening === owner && !owner.cancelled) landscape.projectName = name.substringBeforeLast('.')
+            }
+        }
     }
 
     private fun open(uri: Uri, current: Opening) {

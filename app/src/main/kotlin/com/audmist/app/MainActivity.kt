@@ -61,6 +61,13 @@ class MainActivity : Activity() {
         })
     }
 
+    // Before Android 13; later the screen registers for the gesture itself
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION", "GestureBackNavigation")
+    override fun onBackPressed() {
+        if (playTest?.back() != true) super.onBackPressed()
+    }
+
     // Turning the phone does not restart the screen: it only changes the layout
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
