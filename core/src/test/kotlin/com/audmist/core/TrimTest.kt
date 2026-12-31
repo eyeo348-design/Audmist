@@ -95,6 +95,28 @@ class TrimTest {
     }
 
     @Test
+    fun copiedAudioIsHeardWhereItIsPasted() {
+        val project = Project("p", original.format.sampleRate)
+            .addSource("media/a", "a", original.format.sampleRate, original.format.channels, original.totalFrames)
+            .addTrack("1")
+        val added = project.addClip(project.tracks[0].id, project.sources[0].id, 0)
+        val track = added.tracks[0].id
+        val copied = added.copyOf(track, FrameRange(10, 14))
+        fun heard(edit: Project, from: Long, count: Int) =
+            read(ClipsSource(original, edit.tracks[0].clips), from, count)
+
+        val inserted = added.paste(track, 100, copied)
+        assertEquals(original.totalFrames + 4, ClipsSource(original, inserted.tracks[0].clips).totalFrames)
+        assertArrayEquals(heard(added, 10, 4), heard(inserted, 100, 4), 0f)
+        assertArrayEquals(heard(added, 100, 4), heard(inserted, 104, 4), 0f)
+
+        val over = added.pasteOver(track, FrameRange(100, 110), copied)
+        assertEquals(original.totalFrames - 6, ClipsSource(original, over.tracks[0].clips).totalFrames)
+        assertArrayEquals(heard(added, 10, 4), heard(over, 100, 4), 0f)
+        assertArrayEquals(heard(added, 110, 4), heard(over, 104, 4), 0f)
+    }
+
+    @Test
     fun closingTheEditLeavesTheOriginalOpen() {
         ClipsSource(original, cropped(0, 10)).close()
         original.borrowed().close()

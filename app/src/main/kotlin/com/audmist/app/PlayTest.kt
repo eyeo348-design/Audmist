@@ -32,6 +32,10 @@ import com.audmist.core.Outcome
 import com.audmist.core.edit
 import com.audmist.core.cropTo
 import com.audmist.core.delete
+import com.audmist.core.Clipboard
+import com.audmist.core.copyOf
+import com.audmist.core.paste
+import com.audmist.core.pasteOver
 import com.audmist.core.silence
 import com.audmist.core.borrowed
 import com.audmist.core.Project
@@ -453,6 +457,18 @@ class PlayTest(private val activity: Activity) {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(Button(activity).apply {
+                text = "⧉ نسخ المحدد"
+                setOnClickListener { copySelection() }
+            }, half)
+            addView(Button(activity).apply {
+                text = "📋 لصق"
+                setOnClickListener { paste() }
+            }, half)
+        })
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
                 text = "🗑 حذف المحدد"
                 setOnClickListener { deleteSelection() }
             }, half)
@@ -613,6 +629,8 @@ class PlayTest(private val activity: Activity) {
         controller = null
         loadedSource = null
         history = null
+        clipboard = null
+        pasted = null
         // After the player: its thread may still be reading for a moment
         original?.close()
         original = null
@@ -887,19 +905,67 @@ class PlayTest(private val activity: Activity) {
         controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
     }
 
+    private var clipboard: Clipboard? = null
+
+    /** Where the last paste landed: pasting again with it selected repeats it. */
+    private var pasted: FrameRange? = null
+
+    private fun copySelection() {
+        val range = selection
+        if (range == null) {
+            toast("حدد الجزء اللي عايز تنسخه الأول")
+            return
+        }
+        val project = (document() ?: return).state
+        clipboard = project.copyOf(project.tracks[0].id, range)
+        pasted = null
+        // Left selected, the paste would only replace it with itself
+        selections.clear()
+        toast("اتنسخ ${timebase.format(range.length)}. حط المؤشر واضغط لصق")
+    }
+
+    /** At the playhead, or in the place of the selection. */
+    private fun paste() {
+        val copied = clipboard
+        if (copied == null) {
+            toast("انسخ جزء الأول")
+            return
+        }
+        val current = controller ?: return
+        val chosen = selection
+        val over = chosen?.takeIf { it != pasted }
+        val at = over?.start
+            ?: chosen?.end
+            ?: (playhead?.frameAt(System.nanoTime()) ?: current.state.position).coerceIn(0, total)
+        val done = change("Paste") {
+            val track = tracks[0].id
+            if (over != null) pasteOver(track, over, copied) else paste(track, at, copied)
+        }
+        if (!done) return
+        val landed = FrameRange(at, at + copied.length)
+        pasted = landed
+        selections.set(selections.current.copy(range = landed))
+        controller?.seek((at - timebase.sampleRate).coerceAtLeast(0))
+    }
+
+    /** The list of edits, made on the first need. Null while the file is not whole yet. */
+    private fun document(): History<Project>? {
+        val source = original ?: return null
+        // An edit needs the real length and the whole waveform
+        if (!decodingOver || summary?.totalFrames != source.totalFrames) {
+            toast("استنى لما الملف يخلص تجهيز")
+            return null
+        }
+        return history ?: documentOf(source).also { history = it }
+    }
+
     private fun keep(range: FrameRange, label: String) {
         change(label) { cropTo(range, tracks.map { it.id }.toSet()) }
     }
 
     /** One step that can be undone. False when nothing changed. */
     private fun change(label: String, how: Project.() -> Project): Boolean {
-        val source = original ?: return false
-        // The edit needs the real length and the whole waveform
-        if (!decodingOver || summary?.totalFrames != source.totalFrames) {
-            toast("استنى لما الملف يخلص تجهيز")
-            return false
-        }
-        val document = history ?: documentOf(source).also { history = it }
+        val document = document() ?: return false
         val before = document.state
         val length = timebase.format(total)
         val result = document.execute(edit(label, change = how))

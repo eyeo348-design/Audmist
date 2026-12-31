@@ -120,6 +120,12 @@ fun Project.paste(trackId: Long, at: Long, clipboard: Clipboard, insert: Boolean
     return cleared.replaceClips(trackId, (existing + pasted).sortedBy { it.position }, next)
 }
 
+/** Puts [clipboard] in the place of [range]: what follows moves to fit its length. */
+fun Project.pasteOver(trackId: Long, range: FrameRange, clipboard: Clipboard): Project {
+    if (clipboard.length == 0L) return this
+    return delete(range, setOf(trackId), ripple = true).paste(trackId, range.start, clipboard)
+}
+
 /** Repeats [range] right after itself. */
 fun Project.duplicate(trackId: Long, range: FrameRange): Project =
     paste(trackId, range.end, copyOf(trackId, range))
