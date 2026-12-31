@@ -248,7 +248,13 @@ class TimelineView(
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         // On its side a phone is short: the wave leaves room for the buttons
         val tall = minOf(200f, resources.configuration.screenHeightDp * 0.48f)
-        setMeasuredDimension(MeasureSpec.getSize(widthSpec), (tall * density).toInt())
+        // Given an exact height, as beside the tools when turned, it fills it
+        val height = if (MeasureSpec.getMode(heightSpec) == MeasureSpec.EXACTLY) {
+            MeasureSpec.getSize(heightSpec)
+        } else {
+            (tall * density).toInt()
+        }
+        setMeasuredDimension(MeasureSpec.getSize(widthSpec), height)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

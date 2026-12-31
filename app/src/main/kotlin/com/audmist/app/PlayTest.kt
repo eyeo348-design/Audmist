@@ -8,6 +8,7 @@ import kotlin.math.floor
 import java.util.Locale
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
@@ -300,6 +301,7 @@ class PlayTest(private val activity: Activity) {
         } ?: "مفيش تحديد"
         timeline.selection = selection
         timeline.looping = looping
+        if (turned) landscape.showTools(selection != null)
         controller?.setLoop(if (looping) selection ?: FrameRange(0, total) else null)
     }
 
@@ -691,6 +693,78 @@ class PlayTest(private val activity: Activity) {
         addView(controls)
     }
 
+    /* The phone on its side */
+
+    private val landscape by lazy {
+        val zoomOut = Tool("−") { timeline.zoom(0.5f) }
+        val whole = Tool("الكل") { timeline.showAll() }
+        val zoomIn = Tool("+") { timeline.zoom(2f) }
+        val paste = Tool("📋 لصق") { paste() }
+        val fadeIn = Tool("◢ Fade In") { fadeSelection(isIn = true) }
+        val fadeOut = Tool("Fade Out ◣") { fadeSelection(isIn = false) }
+        LandscapeEditor(
+            activity, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
+            playButton, loopButton,
+            history = Tool("📜 السجل") { showHistory() },
+            transport = listOf(
+                Tool("⏮") { jumpToMarker(forward = false) },
+                Tool("−5") { controller?.skip(-5L * timebase.sampleRate) },
+            ),
+            afterPlay = listOf(
+                Tool("+5") { controller?.skip(5L * timebase.sampleRate) },
+                Tool("⏭") { jumpToMarker(forward = true) },
+                Tool("🚩") { addMarker() },
+                zoomOut,
+                whole,
+                zoomIn,
+            ),
+            plain = listOf(
+                paste,
+                Tool("➕ ملف") { chooseInsert() },
+                Tool("➕ سكوت") { insertSilence() },
+                Tool("⇤ Trim") { trim(start = true) },
+                Tool("Trim ⇥") { trim(start = false) },
+                fadeIn,
+                fadeOut,
+                Tool("تحديد الكل") { if (controller != null) selections.set(selections.current.all(total)) },
+                Tool("📑 العلامات") { showMarkers() },
+            ),
+            selecting = listOf(
+                Tool("✂ Crop") { crop() },
+                Tool("🗑 حذف") { deleteSelection() },
+                Tool("⧉ نسخ") { copySelection() },
+                paste,
+                Tool("🔇 إسكات") { silenceSelection() },
+                Tool("🔊 Gain") { askForGain() },
+                fadeIn,
+                fadeOut,
+                Tool("🔍 التحديد") { timeline.zoomToSelection() },
+                Tool("✕ التحديد") { selections.clear() },
+            ),
+        )
+    }
+
+    /** The upright page, hidden while the editor for a turned phone is up. */
+    var page: View? = null
+    val landscapeView: View get() = landscape.view
+    private var turned = false
+
+    /** Picks the layout for how the phone is held. Without a file there is one page. */
+    fun arrange() {
+        val wide = loadedSource != null &&
+            activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (wide == turned) return
+        turned = wide
+        if (wide) {
+            landscape.showTools(selection != null)
+            landscape.attach()
+            page?.visibility = View.GONE
+        } else {
+            landscape.detach()
+            page?.visibility = View.VISIBLE
+        }
+    }
+
     /** Headphones pulled out: pause rather than surprise everyone from the speaker. */
     private val unplugged = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -775,6 +849,7 @@ class PlayTest(private val activity: Activity) {
         controller?.close()
         controller = null
         loadedSource = null
+        arrange()
         history = null
         heardClips = null
         clipboard = null
@@ -968,6 +1043,7 @@ class PlayTest(private val activity: Activity) {
         }
         listenForUnplugging(true)
         if (visible) startPlaying()
+        arrange()
     }
 
     /** Puts [source] on the timeline and in a new player, from its start. */

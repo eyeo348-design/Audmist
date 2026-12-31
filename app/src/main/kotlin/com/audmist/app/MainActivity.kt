@@ -2,7 +2,9 @@ package com.audmist.app
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import com.audmist.core.AppLog
@@ -45,11 +47,24 @@ class MainActivity : Activity() {
             ),
         )
         // The debug tools can be taller than the screen
-        setContentView(ScrollView(this).apply {
-            fitsSystemWindows = true
+        val page = ScrollView(this).apply {
             isFillViewport = true
             addView(layout)
+        }
+        setContentView(FrameLayout(this).apply {
+            fitsSystemWindows = true
+            addView(page)
+            playTest?.let {
+                it.page = page
+                addView(it.landscapeView)
+            }
         })
+    }
+
+    // Turning the phone does not restart the screen: it only changes the layout
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        playTest?.arrange()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
