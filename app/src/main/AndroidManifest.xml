@@ -9,10 +9,12 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Audmist"
         android:theme="@android:style/Theme.Material.NoActionBar">
-        <!-- Turning the phone must not start the screen again: the edits live in it -->
+        <!-- The edits live in this screen, so no change of the phone may start it
+             again: turning, dark mode, the size of text and the rest. The
+             architecture check holds this list -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|fontScale|fontWeightAdjustment|uiMode|colorMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|touchscreen|mcc|mnc|grammaticalGender"
             android:enableOnBackInvokedCallback="true"
             android:exported="true">
             <intent-filter>

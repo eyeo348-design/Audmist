@@ -73,9 +73,10 @@ class MainActivity : Activity() {
         if (playTest?.back() != true) super.onBackPressed()
     }
 
-    // Turning the phone does not restart the screen: it only changes the layout
+    // No change of the phone restarts the screen (see the manifest): it only changes the layout
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        playTest?.noteEdits("Screen changed and kept")
         playTest?.arrange()
     }
 
@@ -97,6 +98,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        playTest?.noteEdits("Screen destroyed")
         playTest?.close()
         decodeTest?.close()
     }

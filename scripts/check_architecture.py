@@ -78,6 +78,19 @@ for module in ALLOWED:
             if WRITES_A_DOCUMENT.search(code):
                 errors.append(f"{where}: user files are never written, deleted or renamed")
 
+# The edits are not saved yet and live in the main screen: no change of the
+# phone may start it again
+KEPT_THROUGH = {
+    "orientation", "screenSize", "screenLayout", "smallestScreenSize", "density", "fontScale",
+    "fontWeightAdjustment", "uiMode", "colorMode", "locale", "layoutDirection", "keyboard",
+    "keyboardHidden", "navigation", "touchscreen", "mcc", "mnc", "grammaticalGender",
+}
+manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+declared = re.search(r'android:name="\.MainActivity"\s+android:configChanges="([^"]*)"', manifest)
+missing = KEPT_THROUGH - set(declared[1].split("|") if declared else [])
+if missing:
+    errors.append(f"AndroidManifest.xml: MainActivity configChanges lacks {', '.join(sorted(missing))}")
+
 if errors:
     print("Architecture check failed:")
     print("\n".join(errors))

@@ -995,6 +995,11 @@ class PlayTest(private val activity: Activity) {
         PlaybackService.update(activity, now)
     }
 
+    /** For the log: whether a change of the phone, or the end of the screen, met edits. */
+    fun noteEdits(event: String) {
+        if (history?.isModified == true) AppLog.i("Edits", "$event, with unsaved edits")
+    }
+
     fun close() {
         opening?.cancelled = true
         controller?.close()
