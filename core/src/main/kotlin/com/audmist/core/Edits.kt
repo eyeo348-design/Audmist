@@ -127,6 +127,26 @@ fun Project.healed(): Project {
     )
 }
 
+/**
+ * Makes [range] of the given tracks louder, or quieter with a negative [decibels],
+ * on top of what it already had and within the limits of a clip.
+ */
+fun Project.gain(range: FrameRange, trackIds: Set<Long>, decibels: Float): Project {
+    fun Clip.inside() = position < range.end && end > range.start
+    fun Clip.changed() = (gainDb + decibels).coerceIn(MIN_GAIN_DB, MAX_GAIN_DB)
+    if (range.isEmpty) return this
+    // Nothing would change: no step to undo
+    if (tracks.none { track -> track.id in trackIds && track.clips.any { it.inside() && it.changed() != it.gainDb } }) return this
+    var result = this
+    for (id in trackIds) result = result.split(id, range.start).split(id, range.end)
+    return result.copy(
+        tracks = result.tracks.map { track ->
+            if (track.id !in trackIds) return@map track
+            track.copy(clips = track.clips.map { if (it.inside()) it.copy(gainDb = it.changed()) else it })
+        },
+    )
+}
+
 fun Project.copyOf(trackId: Long, range: FrameRange): Clipboard {
     val clips = requireTrack(trackId).clips.mapNotNull { clip ->
         val start = maxOf(clip.position, range.start)

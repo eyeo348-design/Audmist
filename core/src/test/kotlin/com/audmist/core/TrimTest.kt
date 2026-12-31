@@ -158,6 +158,31 @@ class TrimTest {
     }
 
     @Test
+    fun gainChangesOnlyTheSelection() {
+        val project = Project("p", original.format.sampleRate)
+            .addSource("media/a", "a", original.format.sampleRate, original.format.channels, original.totalFrames)
+            .addTrack("1")
+        val added = project.addClip(project.tracks[0].id, project.sources[0].id, 0)
+        val tracks = setOf(added.tracks[0].id)
+        val louder = added.gain(FrameRange(100, 104), tracks, 6f)
+        val source = ClipsSource(original, louder.tracks[0].clips)
+
+        val factor = Samples.fromDecibels(6f)
+        val expected = read(original, 100, 4).map { it * factor }.toFloatArray()
+        assertArrayEquals(expected, read(source, 100, 4), 1e-6f)
+        assertArrayEquals(read(original, 96, 4), read(source, 96, 4), 0f)
+        assertArrayEquals(read(original, 104, 4), read(source, 104, 4), 0f)
+        // Never past the limit of a clip, and nothing to undo once there
+        val most = added.gain(FrameRange(0, 10), tracks, 100f)
+        assertEquals(MAX_GAIN_DB, most.tracks[0].clips[0].gainDb, 0f)
+        assertEquals(most, most.gain(FrameRange(0, 10), tracks, 1f))
+
+        val loaded = (ProjectJson.read(ProjectJson.write(louder)) as Outcome.Success).value
+        assertEquals(louder.tracks, loaded.project.tracks)
+        assertEquals(emptyList<String>(), loaded.missingFeatures)
+    }
+
+    @Test
     fun closingTheEditLeavesTheOriginalOpen() {
         ClipsSource(original, cropped(0, 10)).close()
         original.borrowed().close()

@@ -28,7 +28,7 @@ private const val VERSION = 1
 private val UPGRADES = emptyMap<Int, Upgrade>()
 
 /** Features beyond version 1 that this app can play, by their id in "requires". */
-private val SUPPORTED = setOf("silence")
+private val SUPPORTED = setOf("silence", "gain")
 
 private val PROJECT_KEYS = setOf("format", "version", "savedBy", "name", "sampleRate", "nextId", "sources", "tracks", "markers")
 private val SOURCE_KEYS = setOf("id", "file", "name", "sampleRate", "channels", "frames")
@@ -113,16 +113,23 @@ object ProjectJson {
      * for when it was opened, and what has been used since.
      */
     private fun JsonObjectBuilder.requirements(project: Project) {
-        val silent = project.tracks.any { track -> track.clips.any { it.isSilent } }
+        val clips = project.tracks.flatMap { it.clips }
+        val used = listOfNotNull(
+            ("silence" to "الإسكات").takeIf { clips.any { it.isSilent } },
+            ("gain" to "تغيير مستوى الصوت").takeIf { clips.any { it.gainDb != 0f } },
+        )
+        val ours = setOf("silence", "gain")
         val kept = project.extras["requires"]?.let { json.parseToJsonElement(it) as? JsonArray }.orEmpty()
-            .filter { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.content != "silence" }
-        if (!silent && kept.isEmpty()) return
+            .filter { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.content !in ours }
+        if (used.isEmpty() && kept.isEmpty()) return
         put("requires", buildJsonArray {
             kept.forEach { add(it) }
-            if (silent) add(buildJsonObject {
-                put("id", "silence")
-                put("name", "الإسكات")
-            })
+            used.forEach { (id, name) ->
+                add(buildJsonObject {
+                    put("id", id)
+                    put("name", name)
+                })
+            }
         })
     }
 

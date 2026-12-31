@@ -2,6 +2,8 @@ package com.audmist.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import kotlin.math.floor
+import java.util.Locale
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -34,6 +36,8 @@ import com.audmist.core.edit
 import com.audmist.core.cropTo
 import com.audmist.core.delete
 import com.audmist.core.healed
+import com.audmist.core.gain
+import com.audmist.core.MAX_GAIN_DB
 import com.audmist.core.Clipboard
 import com.audmist.core.Clip
 import com.audmist.core.Source
@@ -75,6 +79,7 @@ import kotlin.coroutines.cancellation.CancellationException
 private const val PICK_FOR_PLAY = 2
 private const val PICK_TO_INSERT = 3
 private const val ORIGINAL = "media/original"
+private const val GAIN_FROM = -30f
 private const val METER_FLOOR_DB = -48f
 private const val DELAY_KEY = "extra_delay_ms"
 
@@ -517,6 +522,10 @@ class PlayTest(private val activity: Activity) {
                 text = "🔇 إسكات المحدد"
                 setOnClickListener { silenceSelection() }
             }, half)
+        })
+        addView(Button(activity).apply {
+            text = "🔊 مستوى صوت المحدد (Gain)"
+            setOnClickListener { askForGain() }
         })
         addView(Button(activity).apply {
             text = "🔒 فحص الملف الأصلي"
@@ -1103,6 +1112,79 @@ class PlayTest(private val activity: Activity) {
         return history ?: documentOf(source).also { history = it }
     }
 
+    /** Louder or quieter, showing how high the peak will reach before doing it. */
+    private fun askForGain() {
+        val range = selection
+        if (range == null) {
+            toast("حدد الجزء اللي عايز تغير صوته الأول")
+            return
+        }
+        val document = document() ?: return
+        val peaks = timeline.peaks ?: return
+        var loudest = 0f
+        for (channel in 0 until peaks.channels) {
+            val column = peaks.columns(channel, range.start, range.end, 1)
+            loudest = maxOf(loudest, column.max[0], -column.min[0])
+        }
+        // Silence has no peak to speak of
+        val peak = if (loudest > 0f) Samples.toDecibels(loudest) else null
+
+        val label = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
+        // Half a decibel a step, from -30 to the most a clip takes
+        val bar = SeekBar(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            max = ((MAX_GAIN_DB - GAIN_FROM) * 2).toInt()
+            progress = (-GAIN_FROM * 2).toInt()
+        }
+        fun chosen() = bar.progress / 2f + GAIN_FROM
+        fun describe() {
+            val after = peak?.plus(chosen())
+            label.text = "%+.1f dB".format(Locale.US, chosen()) + when {
+                after == null -> ""
+                after > 0f -> "\n⚠️ هيحصل تشويه: الذروة هتعدي الحد بـ %.1f dB".format(Locale.US, after)
+                else -> "\nالذروة هتبقى %.1f dB".format(Locale.US, after)
+            }
+        }
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) = describe()
+            override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+        })
+        describe()
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 32, 32, 0)
+            addView(label)
+            addView(bar)
+            addView(Button(activity).apply {
+                text = "أعلى صوت من غير تشويه"
+                isEnabled = peak != null
+                setOnClickListener {
+                    // Down to the step, so that it never goes over
+                    bar.progress = floor((-(peak ?: 0f) - GAIN_FROM) * 2).toInt().coerceIn(0, bar.max)
+                }
+            })
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("مستوى صوت المحدد")
+            .setView(content)
+            .setPositiveButton("تطبيق") { _, _ ->
+                // Another file may have been opened meanwhile
+                if (history !== document) return@setPositiveButton
+                val decibels = chosen()
+                val kept = selections.current
+                if (change("Gain %+.1f".format(Locale.US, decibels), range) {
+                        gain(range, tracks.map { it.id }.toSet(), decibels)
+                    }
+                ) {
+                    selections.set(kept)
+                    controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun keep(range: FrameRange, label: String, focus: FrameRange) {
         // What is left starts anew
         if (change(label, focus) { cropTo(range, tracks.map { it.id }.toSet()) }) controller?.seek(0)
@@ -1228,7 +1310,7 @@ class PlayTest(private val activity: Activity) {
         val files = project.sources.associate { it.id to it.file }
         fun other(clip: Clip) = added[files[clip.sourceId]]
         // The untouched file needs no list
-        val untouched = clips.size == 1 && !clips[0].isSilent && files[clips[0].sourceId] == ORIGINAL && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
+        val untouched = clips.size == 1 && !clips[0].isSilent && clips[0].gainDb == 0f && files[clips[0].sourceId] == ORIGINAL && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
         // An edit must not stop the listening, nor lose the place
         val old = controller ?: return
         val playing = old.state.status == PlaybackStatus.PLAYING

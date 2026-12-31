@@ -3,7 +3,7 @@ package com.audmist.core
 /**
  * What a track sounds like: its clips in their places, silence between them.
  * [sourceOf] gives the sound a clip reads, already in [format]. Nothing is copied or written, so an edit of hours of audio is
- * instant. Gain and fades are not applied yet. Closing it leaves the sources
+ * instant. Fades are not applied yet. Closing it leaves the sources
  * open: whoever opened them closes them, after every edit is gone.
  */
 class ClipsSource(
@@ -39,7 +39,12 @@ class ClipsSource(
                 if (part.frames == 0) return Outcome.Failure(AppError.CorruptedData())
                 val got = minOf(part.frames, length - done)
                 val at = (from - startFrame).toInt() + done
-                for (c in 0 until channels) part.channel(c).copyInto(buffer.channel(c), at, 0, got)
+                val factor = Samples.fromDecibels(clip.gainDb)
+                for (c in 0 until channels) {
+                    val heard = part.channel(c)
+                    if (factor != 1f) for (i in 0 until got) heard[i] *= factor
+                    heard.copyInto(buffer.channel(c), at, 0, got)
+                }
                 done += got
             }
         }

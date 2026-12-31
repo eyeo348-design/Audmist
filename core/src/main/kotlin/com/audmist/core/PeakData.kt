@@ -163,6 +163,7 @@ class PeakData private constructor(
                 if (clip.isSilent) continue
                 val summary = summaryOf(clip)
                 val from = summary.levels[0][c]
+                val factor = Samples.fromDecibels(clip.gainDb)
                 var frame = clip.position
                 while (frame < clip.end) {
                     val entry = (frame / BUCKET).toInt()
@@ -172,13 +173,15 @@ class PeakData private constructor(
                     val last = ((min(source + end - frame, summary.totalFrames) + BUCKET - 1) / BUCKET).toInt()
                     var power = 0.0
                     for (i in first until last) {
-                        if (!touched[entry] || from.min[i] < into.min[entry]) into.min[entry] = from.min[i]
-                        if (!touched[entry] || from.max[i] > into.max[entry]) into.max[entry] = from.max[i]
+                        val low = from.min[i] * factor
+                        val high = from.max[i] * factor
+                        if (!touched[entry] || low < into.min[entry]) into.min[entry] = low
+                        if (!touched[entry] || high > into.max[entry]) into.max[entry] = high
                         touched[entry] = true
                         power += from.power[i]
                     }
                     val share = (end - frame).toFloat() / min(BUCKET.toLong(), length - entry.toLong() * BUCKET)
-                    if (last > first) into.power[entry] += (power / (last - first)).toFloat() * share
+                    if (last > first) into.power[entry] += (power / (last - first)).toFloat() * share * factor * factor
                     frame = end
                 }
             }
