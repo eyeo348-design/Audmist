@@ -369,7 +369,14 @@ class PlayTest(private val activity: Activity) {
         setOnClickListener { controller?.let(jump) }
     }
 
-    private val undoButton = Button(activity).apply { setOnClickListener { undo(redo = false) } }
+    private val undoButton = Button(activity).apply {
+        setOnClickListener { undo(redo = false) }
+        // Held down, it shows every step, as BandLab and Audacity offer
+        setOnLongClickListener {
+            showHistory()
+            true
+        }
+    }
     private val redoButton = Button(activity).apply { setOnClickListener { undo(redo = true) } }
 
     /** Each says what it would do, and sleeps when there is nothing. */
@@ -384,6 +391,16 @@ class PlayTest(private val activity: Activity) {
     private val controls = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         addView(timeline)
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(undoButton, half)
+            addView(Button(activity).apply {
+                text = "📜 السجل"
+                setOnClickListener { showHistory() }
+            }, half)
+            addView(redoButton, half)
+        })
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -449,16 +466,6 @@ class PlayTest(private val activity: Activity) {
             addView(loopButton, third)
         })
         addView(selectionLabel)
-        addView(LinearLayout(activity).apply {
-            layoutDirection = View.LAYOUT_DIRECTION_LTR
-            val half = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            addView(undoButton, half)
-            addView(Button(activity).apply {
-                text = "📜 السجل"
-                setOnClickListener { showHistory() }
-            }, half)
-            addView(redoButton, half)
-        })
         addView(LinearLayout(activity).apply {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -861,7 +868,7 @@ class PlayTest(private val activity: Activity) {
     }
 
     /** Puts [source] on the timeline and in a new player, from its start. */
-    private fun present(source: AudioSource): PlaybackController {
+    private fun present(source: AudioSource, edited: Boolean = false): PlaybackController {
         val old = controller
         controller = null
         old?.close()
@@ -876,9 +883,9 @@ class PlayTest(private val activity: Activity) {
         }
         controller = created
         PlaybackService.commands = remote
-        looping = false
+        if (!edited) looping = false
         selections.reset()
-        timeline.show(source)
+        if (edited) timeline.replace(source) else timeline.show(source)
         seekResult.text = ""
         applyLoop()
         show(created.state)
@@ -1097,7 +1104,8 @@ class PlayTest(private val activity: Activity) {
     }
 
     private fun keep(range: FrameRange, label: String, focus: FrameRange) {
-        change(label, focus) { cropTo(range, tracks.map { it.id }.toSet()) }
+        // What is left starts anew
+        if (change(label, focus) { cropTo(range, tracks.map { it.id }.toSet()) }) controller?.seek(0)
     }
 
     /** One step that can be undone. False when nothing changed. */
@@ -1221,7 +1229,14 @@ class PlayTest(private val activity: Activity) {
         fun other(clip: Clip) = added[files[clip.sourceId]]
         // The untouched file needs no list
         val untouched = clips.size == 1 && !clips[0].isSilent && files[clips[0].sourceId] == ORIGINAL && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
-        present(if (untouched) source.borrowed() else ClipsSource(source.format, clips) { other(it)?.first ?: source })
+        // An edit must not stop the listening, nor lose the place
+        val old = controller ?: return
+        val playing = old.state.status == PlaybackStatus.PLAYING
+        val position = playhead?.frameAt(System.nanoTime()) ?: old.state.position
+        val heard = if (untouched) source.borrowed() else ClipsSource(source.format, clips) { other(it)?.first ?: source }
+        val player = present(heard, edited = true)
+        player.seek(position.coerceIn(0, total))
+        if (playing) startPlaying()
         timeline.cuts = clips.drop(1).map { it.position }
         timeline.peaks = if (untouched) whole else whole.arranged(clips) { other(it)?.second ?: whole }
     }

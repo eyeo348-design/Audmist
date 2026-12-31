@@ -156,6 +156,17 @@ class TimelineView(
         invalidate()
     }
 
+    /**
+     * The sound after an edit: the zoom and the place on screen stay, so the
+     * work goes on where it was. Looking at everything stays so.
+     */
+    fun replace(source: AudioSource) {
+        val wide = width.toFloat()
+        val kept = viewport?.takeIf { wide > 0 && it.framesPerPixel < wholeSound(total, wide).framesPerPixel }
+        show(source)
+        viewport = kept?.within(total, wide)
+    }
+
     /** Switches the height between as it is and decibels; true for decibels. */
     fun toggleDecibels(): Boolean {
         waveform.decibels = !waveform.decibels
