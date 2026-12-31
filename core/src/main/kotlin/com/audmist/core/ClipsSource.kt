@@ -1,0 +1,58 @@
+package com.audmist.core
+
+/**
+ * What a track sounds like: the clips of one sound in their places, silence
+ * between them. Nothing is copied or written, so an edit of hours of audio is
+ * instant. Gain and fades are not applied yet. Closing it leaves [original]
+ * open: whoever opened that closes it, after every edit is gone.
+ */
+class ClipsSource(private val original: AudioSource, private val clips: List<Clip>) : AudioSource {
+    override val format get() = original.format
+    override val totalFrames: Long = clips.lastOrNull()?.end ?: 0
+
+    override fun read(startFrame: Long, buffer: AudioBuffer): Outcome<Int> {
+        if (startFrame < 0) return Outcome.Failure(AppError.Unexpected(IllegalArgumentException("Before the start")))
+        val count = (totalFrames - startFrame).coerceIn(0L, buffer.capacity.toLong()).toInt()
+        buffer.frames = count
+        val channels = format.channels
+        for (c in 0 until channels) buffer.channel(c).fill(0f, 0, count)
+
+        var piece: AudioBuffer? = null
+        for (clip in clips) {
+            val from = maxOf(clip.position, startFrame)
+            val to = minOf(clip.end, startFrame + count)
+            if (from >= to) continue
+            val length = (to - from).toInt()
+            val part = piece?.takeIf { it.capacity >= length } ?: AudioBuffer(format, length).also { piece = it }
+            var done = 0
+            while (done < length) {
+                part.frames = length - done
+                val result = original.read(clip.range.start + from - clip.position + done, part)
+                if (result is Outcome.Failure) return result
+                if (part.frames == 0) return Outcome.Failure(AppError.CorruptedData())
+                val got = minOf(part.frames, length - done)
+                val at = (from - startFrame).toInt() + done
+                for (c in 0 until channels) part.channel(c).copyInto(buffer.channel(c), at, 0, got)
+                done += got
+            }
+        }
+        return Outcome.Success(count)
+    }
+
+    override fun close() = Unit
+}
+
+/** For something that borrows a source: closing the borrowed one does nothing. */
+fun AudioSource.borrowed(): AudioSource = object : AudioSource by this {
+    override fun close() = Unit
+}
+
+/**
+ * Keeps only [range] of the given tracks and moves it to the start, as the Trim
+ * of BandLab. ([trimTo] leaves it where it was.)
+ */
+fun Project.cropTo(range: FrameRange, trackIds: Set<Long>): Project {
+    if (range.isEmpty) return this
+    val trimmed = trimTo(range, trackIds)
+    return if (range.start == 0L) trimmed else trimmed.delete(FrameRange(0, range.start), trackIds, ripple = true)
+}

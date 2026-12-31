@@ -1,0 +1,82 @@
+package com.audmist.core
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TrimTest {
+    private val format = AudioFormat(48000, 1)
+
+    // Each sample says where it came from
+    private val samples = FloatArray(4096) { it / 8192f }
+    private val original = MemoryAudioSource(format, samples)
+
+    private val project = Project("p")
+        .addSource("media/a", "a", 48000, 1, 4096)
+        .addTrack("t")
+        .let { it.addClip(it.tracks[0].id, it.sources[0].id, 0) }
+
+    private fun cropped(start: Long, end: Long): List<Clip> =
+        project.cropTo(FrameRange(start, end), setOf(project.tracks[0].id)).tracks[0].clips
+
+    private fun read(source: AudioSource, from: Long, count: Int): FloatArray {
+        val buffer = AudioBuffer(format, count)
+        source.read(from, buffer)
+        return buffer.channel(0).copyOf(buffer.frames)
+    }
+
+    @Test
+    fun whatIsKeptMovesToTheStart() {
+        val trimmed = ClipsSource(original, cropped(1000, 3000))
+
+        assertEquals(2000L, trimmed.totalFrames)
+        assertArrayEquals(samples.copyOfRange(1000, 1004), read(trimmed, 0, 4), 0f)
+        assertArrayEquals(samples.copyOfRange(2998, 3000), read(trimmed, 1998, 10), 0f)
+    }
+
+    @Test
+    fun trimmingAgainKeepsPartOfThePart() {
+        val once = project.cropTo(FrameRange(1000, 3000), setOf(project.tracks[0].id))
+        val twice = once.cropTo(FrameRange(500, 600), setOf(project.tracks[0].id))
+
+        val source = ClipsSource(original, twice.tracks[0].clips)
+
+        assertArrayEquals(samples.copyOfRange(1500, 1600), read(source, 0, 200), 0f)
+    }
+
+    @Test
+    fun gapsBetweenClipsAreSilent() {
+        val clip = cropped(1000, 1002)[0]
+        val source = ClipsSource(original, listOf(clip.copy(position = 2), clip.copy(id = 99, position = 6)))
+
+        val expected = floatArrayOf(0f, 0f, samples[1000], samples[1001], 0f, 0f, samples[1000], samples[1001])
+        assertArrayEquals(expected, read(source, 0, 20), 0f)
+    }
+
+    @Test
+    fun closingTheEditLeavesTheOriginalOpen() {
+        ClipsSource(original, cropped(0, 10)).close()
+        original.borrowed().close()
+
+        assertEquals(4, read(original, 0, 4).size)
+    }
+
+    @Test
+    fun theSummaryFollowsWithoutReadingAgain() {
+        val summary = (extractPeaks(original) as Outcome.Success).value
+
+        for ((start, end) in listOf(512L to 2048L, 700L to 3001L)) {
+            val clips = cropped(start, end)
+            val arranged = summary.arranged(clips)
+            val exact = (extractPeaks(ClipsSource(original, clips)) as Outcome.Success).value
+            val a = arranged.columns(0, 0, end - start, 3)
+            val b = exact.columns(0, 0, end - start, 3)
+
+            assertEquals(end - start, arranged.totalFrames)
+            // Off by no more than the frames of one entry
+            val within = if (start % 256 == 0L) 0f else 257 / 8192f
+            assertArrayEquals(b.min, a.min, within)
+            assertArrayEquals(b.max, a.max, within)
+        }
+    }
+}

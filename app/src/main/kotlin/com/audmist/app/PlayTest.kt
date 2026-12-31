@@ -28,6 +28,13 @@ import com.audmist.core.AppLog
 import com.audmist.core.AudioSource
 import com.audmist.core.ClickSource
 import com.audmist.core.FrameRange
+import com.audmist.core.Outcome
+import com.audmist.core.edit
+import com.audmist.core.cropTo
+import com.audmist.core.borrowed
+import com.audmist.core.Project
+import com.audmist.core.History
+import com.audmist.core.ClipsSource
 import com.audmist.core.Selection
 import com.audmist.core.SelectionModel
 import com.audmist.core.nearestZeroCrossing
@@ -113,6 +120,7 @@ class PlayTest(private val activity: Activity) {
             checkingSync = true
             panel.visibility = View.VISIBLE
             load(ClickSource(), null, null)
+            decodingOver = true
         }
     }
 
@@ -415,6 +423,22 @@ class PlayTest(private val activity: Activity) {
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addView(Button(activity).apply {
+                text = "تراجع ↶"
+                setOnClickListener { undo(redo = false) }
+            }, third)
+            addView(Button(activity).apply {
+                text = "✂ قص"
+                setOnClickListener { trim() }
+            }, third)
+            addView(Button(activity).apply {
+                text = "إعادة ↷"
+                setOnClickListener { undo(redo = true) }
+            }, third)
+        })
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            val third = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            addView(Button(activity).apply {
                 text = "تحديد الكل"
                 setOnClickListener { if (controller != null) selections.set(selections.current.all(total)) }
             }, third)
@@ -562,6 +586,10 @@ class PlayTest(private val activity: Activity) {
         controller?.close()
         controller = null
         loadedSource = null
+        history = null
+        // After the player: its thread may still be reading for a moment
+        original?.close()
+        original = null
         preparing.text = ""
         timeline.show(null)
         PlaybackService.update(activity, null)
@@ -626,6 +654,7 @@ class PlayTest(private val activity: Activity) {
             if (handedOut != null) {
                 // Already playing: only the exact length is new
                 if (!current.cancelled) {
+                    decodingOver = true
                     decodedWhole = result.fold({ !it.isIncomplete }, { false })
                     completeLength()
                     preparing.text = result.fold({ "" }, { "الملف اتقرا لحد هنا بس: ${it.userMessage()}" })
@@ -638,6 +667,7 @@ class PlayTest(private val activity: Activity) {
                         audio.source.close()
                     } else {
                         load(audio.source, key, cached)
+                        decodingOver = true
                         decodedWhole = !audio.isIncomplete
                     }
                 },
@@ -717,16 +747,39 @@ class PlayTest(private val activity: Activity) {
     }
 
     private fun load(loaded: AudioSource, key: String?, cached: PeakData?) {
-        // The player and the waveform both read it
+        // Read by the player, the waveform and every edit; closed with the file
         val source = SharedSource(loaded)
+        original = source
+        history = null
+        decodingOver = false
+        preparing.text = ""
+        flash.visibility = if (checkingSync) View.INVISIBLE else View.GONE
+        controls.visibility = View.VISIBLE
+        val created = present(source.borrowed())
+        peakKey = key
+        decodedWhole = false
+        summary = cached?.takeIf { it.channels == source.format.channels }
+        if (summary == null) {
+            summarise(loadedSource ?: return, created)
+        } else {
+            timeline.peaks = summary
+            peakKey = null // nothing new to save
+            AppLog.i("Waveform", "Summary from the cache")
+        }
+        listenForUnplugging(true)
+        if (visible) startPlaying()
+    }
+
+    /** Puts [source] on the timeline and in a new player, from its start. */
+    private fun present(source: AudioSource): PlaybackController {
+        val old = controller
+        controller = null
+        old?.close()
         total = source.totalFrames
         timebase = Timebase(source.format.sampleRate)
         loadedSource = source
-        preparing.text = ""
         playhead = newPlayhead()
-        flash.visibility = if (checkingSync) View.INVISIBLE else View.GONE
         showDelay()
-        controls.visibility = View.VISIBLE
         lateinit var created: PlaybackController
         created = PlaybackController(source, ::openAudioOutput) { state ->
             activity.runOnUiThread { if (controller === created) show(state) }
@@ -739,19 +792,66 @@ class PlayTest(private val activity: Activity) {
         seekResult.text = ""
         applyLoop()
         show(created.state)
-        peakKey = key
-        decodedWhole = false
-        summary = cached?.takeIf { it.channels == source.format.channels }
-        if (summary == null) {
-            summarise(source, created)
-        } else {
-            timeline.peaks = summary
-            peakKey = null // nothing new to save
-            AppLog.i("Waveform", "Summary from the cache")
-        }
-        listenForUnplugging(true)
-        if (visible) startPlaying()
+        return created
     }
+
+    /* Editing: the file is never changed, only the list of what is heard of it */
+
+    private var original: AudioSource? = null
+    private var history: History<Project>? = null
+    private var decodingOver = false
+
+    private fun documentOf(source: AudioSource): History<Project> {
+        val format = source.format
+        val project = Project("play", format.sampleRate)
+            .addSource("media/original", "original", format.sampleRate, format.channels, source.totalFrames)
+            .addTrack("1")
+        return History(project.addClip(project.tracks[0].id, project.sources[0].id, 0))
+    }
+
+    private fun trim() {
+        val source = original ?: return
+        val range = selection
+        if (range == null) {
+            toast("حدد الجزء اللي عايز تسيبه الأول")
+            return
+        }
+        // The edit needs the real length and the whole waveform
+        if (!decodingOver || summary?.totalFrames != source.totalFrames) {
+            toast("استنى لما الملف يخلص تجهيز")
+            return
+        }
+        val document = history ?: documentOf(source).also { history = it }
+        val before = document.state
+        val result = document.execute(edit("قص") { cropTo(range, selections.current.tracksIn(this)) })
+        when {
+            result is Outcome.Failure -> toast(result.error.userMessage())
+            document.state == before -> toast("التحديد هو الملف كله")
+            else -> showEdit()
+        }
+    }
+
+    private fun undo(redo: Boolean) {
+        val document = history
+        if (document == null || !(if (redo) document.canRedo else document.canUndo)) {
+            toast(if (redo) "مفيش حاجة تتعاد" else "مفيش حاجة تتراجع")
+            return
+        }
+        if (redo) document.redo() else document.undo()
+        showEdit()
+    }
+
+    private fun showEdit() {
+        val source = original ?: return
+        val whole = summary ?: return
+        val clips = history?.state?.tracks?.single()?.clips ?: return
+        // The untouched file needs no list
+        val untouched = clips.size == 1 && clips[0].position == 0L && clips[0].range == FrameRange(0, source.totalFrames)
+        present(if (untouched) source.borrowed() else ClipsSource(source, clips))
+        timeline.peaks = if (untouched) whole else whole.arranged(clips)
+    }
+
+    private fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
 
     private fun clock(position: Long) = "${timebase.format(position)} / ${timebase.format(total)}"
 

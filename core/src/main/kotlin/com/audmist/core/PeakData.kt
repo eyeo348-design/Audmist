@@ -147,6 +147,43 @@ class PeakData private constructor(
             summary(channels, minOf(bucket.toLong() * BUCKET, totalFrames), fine, bucket)
     }
 
+    /**
+     * The summary of [clips] of the summarised sound, made without reading it
+     * again. Where a clip starts in the middle of 256 frames, a neighbouring
+     * peak may show: it is off by less than that.
+     */
+    fun arranged(clips: List<Clip>): PeakData {
+        val length = clips.lastOrNull()?.end ?: 0
+        val entries = entriesFor(length)
+        val result = Array(channels) { Level(entries) }
+        for (c in 0 until channels) {
+            val from = levels[0][c]
+            val into = result[c]
+            val touched = BooleanArray(entries)
+            for (clip in clips) {
+                var frame = clip.position
+                while (frame < clip.end) {
+                    val entry = (frame / BUCKET).toInt()
+                    val end = min((entry + 1L) * BUCKET, clip.end)
+                    val source = clip.range.start + frame - clip.position
+                    val first = (source / BUCKET).toInt()
+                    val last = ((min(source + end - frame, totalFrames) + BUCKET - 1) / BUCKET).toInt()
+                    var power = 0.0
+                    for (i in first until last) {
+                        if (!touched[entry] || from.min[i] < into.min[entry]) into.min[entry] = from.min[i]
+                        if (!touched[entry] || from.max[i] > into.max[entry]) into.max[entry] = from.max[i]
+                        touched[entry] = true
+                        power += from.power[i]
+                    }
+                    val share = (end - frame).toFloat() / min(BUCKET.toLong(), length - entry.toLong() * BUCKET)
+                    if (last > first) into.power[entry] += (power / (last - first)).toFloat() * share
+                    frame = end
+                }
+            }
+        }
+        return summary(channels, length, result, entries)
+    }
+
     /** Saves the finest level: the others are quickly made again from it. */
     fun writeTo(stream: OutputStream) {
         val out = DataOutputStream(stream.buffered())
