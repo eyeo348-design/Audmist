@@ -879,6 +879,9 @@ class PlayTest(private val activity: Activity) {
     /** In an editor the time takes one small line; on the page its full form. */
     private fun fitTime(compact: Boolean) {
         time.isSingleLine = compact
+        // It is tapped to jump to a position: tall enough for a finger
+        time.minHeight = if (compact) (32 * activity.resources.displayMetrics.density).toInt() else 0
+        time.gravity = android.view.Gravity.CENTER_VERTICAL
         time.textSize = if (compact) 13f else 14f
         time.textDirection = View.TEXT_DIRECTION_LTR
         if (compact) time.setPadding(0, 0, 0, 0) else time.setPadding(24, 8, 24, 8)
