@@ -1,5 +1,8 @@
 package com.audmist.app
 
+import java.util.concurrent.atomic.AtomicBoolean
+import com.audmist.core.progressLine
+import com.audmist.core.StagedProgress
 import com.audmist.ui.ProblemStrip
 import com.audmist.ui.Problem
 import com.audmist.core.remainingSeconds
@@ -1443,8 +1446,8 @@ class PlayTest(private val activity: Activity) {
                 if (loadedSource == null) {
                     loading.progress(now, left)
                 } else {
-                    val wait = if (left == null) "" else " · باقي حوالي $left ث"
-                    preparing.busy("بيجهز باقي الملف $now%$wait\nاسمع دلوقتي، والتعديل لما يخلص", now)
+                    val line = progressLine("بيجهز باقي الملف", now, left)
+                    preparing.busy("$line\nاسمع دلوقتي، والتعديل لما يخلص", now)
                 }
             }
         }
@@ -1793,11 +1796,36 @@ class PlayTest(private val activity: Activity) {
         val file = "media/insert-${++addedCount}"
         inserting = true
         shown?.refreshTools()
-        preparing.busy("بيجهز الملف المضاف…", null)
+        // A way out of its own: the rest of the work stays
+        val stopped = AtomicBoolean()
+        fun isCancelled() = owner.cancelled || stopped.get()
+        val cancel = {
+            stopped.set(true)
+            inserting = false
+            shown?.refreshTools()
+            preparing.clear()
+            toast("اتلغت الإضافة")
+        }
+        preparing.busy("بيجهز الملف المضاف…", null, cancel)
         thread(name = "insert") {
+            val started = System.nanoTime()
+            // Decoding takes most of it, drawing the wave the rest
+            val stages = StagedProgress(3f, 1f)
+            var percent = -1
+            fun progress(stage: Int, done: Float) {
+                val now = stages.percent(stage, done)
+                if (now == percent) return
+                percent = now
+                val left = remainingSeconds(now, (System.nanoTime() - started) / 1_000_000)
+                activity.runOnUiThread {
+                    if (opening === owner && !isCancelled()) {
+                        preparing.busy(progressLine("بيجهز الملف المضاف", now, left), now, cancel)
+                    }
+                }
+            }
             var converted: AudioSource? = null
             fun finish(why: String) = activity.runOnUiThread {
-                if (opening !== owner || owner.cancelled) return@runOnUiThread
+                if (opening !== owner || isCancelled()) return@runOnUiThread
                 inserting = false
                 shown?.refreshTools()
                 preparing.clear()
@@ -1805,15 +1833,15 @@ class PlayTest(private val activity: Activity) {
             }
             try {
                 val opened = outcomeOf { activity.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open file") }
-                    .flatMap { picked -> picked.use { openAudio(it, temp, { owner.cancelled }) } }
+                    .flatMap { picked -> picked.use { openAudio(it, temp, ::isCancelled, { done -> progress(0, done) }) } }
                 opened.fold(
                     onSuccess = { audio ->
                         val source = SharedSource(audio.source.withChannels(format.channels).resampledTo(format.sampleRate))
                         converted = source
-                        extractPeaks(source, { owner.cancelled }).fold(
+                        extractPeaks(source, ::isCancelled, { done -> progress(1, done) }).fold(
                             onSuccess = { peaks ->
                                 activity.runOnUiThread {
-                                    if (opening !== owner || owner.cancelled) {
+                                    if (opening !== owner || isCancelled()) {
                                         source.close()
                                         return@runOnUiThread
                                     }
@@ -2231,10 +2259,19 @@ class PlayTest(private val activity: Activity) {
             toast("لسه بيقرا الملف، جرّب كمان شوية")
             return
         }
-        toast("بيفحص...")
+        val stopped = AtomicBoolean()
+        val cancel = {
+            stopped.set(true)
+            preparing.clear()
+        }
         thread(name = "digest-check") {
-            val lines = before.map { (uri, digest) ->
-                val now = digestOf(uri) { owner.cancelled }
+            val lines = before.entries.mapIndexed { i, (uri, digest) ->
+                activity.runOnUiThread {
+                    if (opening === owner && !stopped.get()) {
+                        preparing.busy("بيفحص ملف ${i + 1} من ${before.size}…", i * 100 / before.size, cancel)
+                    }
+                }
+                val now = digestOf(uri) { owner.cancelled || stopped.get() }
                 val verdict = when (now) {
                     digest.value -> "✅ زي ما هو"
                     null -> "⚠️ مش قادر أقراه (اتمسح أو اتنقل؟)"
@@ -2244,7 +2281,8 @@ class PlayTest(private val activity: Activity) {
                 "${digest.name}: $verdict\nبصمة: ${digest.value.take(16)}"
             }
             activity.runOnUiThread {
-                if (owner.cancelled) return@runOnUiThread
+                if (owner.cancelled || stopped.get()) return@runOnUiThread
+                preparing.clear()
                 AlertDialog.Builder(activity)
                     .setTitle("فحص الملف الأصلي")
                     .setMessage(lines.joinToString("\n\n"))

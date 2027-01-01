@@ -14,6 +14,7 @@ import com.audmist.ui.CrashActivity
 import com.audmist.ui.LogsActivity
 import com.audmist.ui.Problem
 import com.audmist.ui.ProblemStrip
+import com.audmist.ui.StatusStrip
 import com.audmist.ui.TimelineView
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -92,6 +93,13 @@ class ScreensTest {
             sheet.dismiss()
             idle()
         }
+        // A long job: how far it is, with its way out whole
+        val work = field(player, "preparing") as StatusStrip
+        work.busy("بيجهز الملف المضاف 45% · باقي حوالي 12 ث", 45) {}
+        idle()
+        check(activity, "$phone editor with a long job")
+        work.clear()
+        idle()
         // A failure is said over the wave, with its buttons whole
         val problem = field(player, "problem") as ProblemStrip
         problem.show(Problem.PLAYBACK, "الصوت وقف: مقدرناش نفتح السماعة، جرّب تقفل أي تطبيق صوت تاني") {}

@@ -109,6 +109,13 @@ class StatusStrip(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER
     }
     private val bar = context.bar()
+    private val stop = Button(context).apply {
+        text = "إلغاء"
+        textSize = Type.CAPTION
+        isAllCaps = false
+        minHeight = 0
+        minimumHeight = dp(40)
+    }
 
     init {
         orientation = VERTICAL
@@ -119,11 +126,14 @@ class StatusStrip(context: Context) : LinearLayout(context) {
         }
         addView(words, LayoutParams(MATCH, WRAP))
         addView(bar, LayoutParams(MATCH, WRAP))
+        addView(stop, LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL })
         clear()
     }
 
-    /** [percent] is null when it cannot be counted. */
-    fun busy(text: String, percent: Int?) {
+    /** [percent] is null when it cannot be counted; [cancel] when it cannot be stopped. */
+    fun busy(text: String, percent: Int?, cancel: (() -> Unit)? = null) {
+        stop.visibility = if (cancel == null) View.GONE else View.VISIBLE
+        stop.setOnClickListener { cancel?.invoke() }
         words.text = text
         bar.visibility = View.VISIBLE
         bar.show(percent)
@@ -136,6 +146,7 @@ class StatusStrip(context: Context) : LinearLayout(context) {
         if (text.isEmpty()) return clear()
         words.text = "$text  ✕"
         bar.visibility = View.GONE
+        stop.visibility = View.GONE
         setOnClickListener { clear() }
         visibility = View.VISIBLE
     }
