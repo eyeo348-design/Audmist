@@ -835,6 +835,12 @@ class TimelineView(
         areas.wave?.let {
             waveform.draw(canvas, view, wide.toInt() + 1, it.top, it.bottom, scrubbed ?: playhead, total)
         }
+        // Where the wave is still on its way, so that it does not pass for silence
+        val known = waveform.peaks?.totalFrames
+        if (known != null && known < total) {
+            paint.color = Palette.white(18)
+            canvas.drawRect(view.xOf(known).coerceAtLeast(-shift), rulerHeight, view.xOf(total).coerceAtMost(wide), tall, paint)
+        }
         // The selection, the markers and the line are drawn after, across both
         areas.spectrum?.let {
             drawSpectrumPlace(canvas, it, wide)

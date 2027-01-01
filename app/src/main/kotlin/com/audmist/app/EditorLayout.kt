@@ -126,7 +126,8 @@ class EditorLayout(
         }
 
     private val timeSlot = FrameLayout(context)
-    private val preparingSlot = FrameLayout(context)
+    /** Over the wave, under the ruler: it comes and goes without moving anything. */
+    private val preparingSlot = FrameLayout(context).apply { elevation = 4 * context.resources.displayMetrics.density }
     private val selectionSlot = FrameLayout(context)
     private val undoSlot = FrameLayout(context)
     private val redoSlot = FrameLayout(context)
@@ -182,6 +183,12 @@ class EditorLayout(
 
     private val zoomButtons = zoom.map { button(it) } + fitButton + heightButton + displayButton
 
+    init {
+        waveSlot.addView(preparingSlot, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply {
+            setMargins(dp(24), dp(56), dp(24), 0)
+        })
+    }
+
     val view: View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         // The order of time, whatever the language of the phone
@@ -213,7 +220,6 @@ class EditorLayout(
             addView(row(View.LAYOUT_DIRECTION_RTL).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(selectionSlot, share(6f))
-                addView(preparingSlot, share(1f))
                 addView(compareButton, LinearLayout.LayoutParams(dp(64), WRAP))
             })
             addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -243,7 +249,6 @@ class EditorLayout(
         } else {
             top.addView(button(back), LinearLayout.LayoutParams(dp(52), WRAP))
             top.addView(name, share(3.4f))
-            top.addView(preparingSlot, share(0.7f))
             top.addView(selectionSlot, share(1.8f))
             top.addView(compareButton, LinearLayout.LayoutParams(dp(52), WRAP))
             top.addView(redoSlot, share(1.2f))

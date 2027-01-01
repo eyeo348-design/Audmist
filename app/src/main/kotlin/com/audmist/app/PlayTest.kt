@@ -1,5 +1,8 @@
 package com.audmist.app
 
+import com.audmist.core.remainingSeconds
+import com.audmist.ui.LoadingCard
+import com.audmist.ui.StatusStrip
 import com.audmist.ui.Type
 import com.audmist.ui.Palette
 import android.text.style.StyleSpan
@@ -960,7 +963,8 @@ class PlayTest(private val activity: Activity) {
         })
     }
 
-    private val preparing = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
+    private val preparing = StatusStrip(activity)
+    private val loading = LoadingCard(activity)
 
     private val toEditor = Button(activity).apply {
         text = "↩ رجوع للمحرر"
@@ -972,6 +976,7 @@ class PlayTest(private val activity: Activity) {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
         addView(toEditor)
+        addView(loading)
         addView(time)
         addView(preparing)
         addView(flash)
@@ -1360,7 +1365,9 @@ class PlayTest(private val activity: Activity) {
         added.clear()
         digests.clear()
         addedCount = 0
-        preparing.text = ""
+        preparing.clear()
+        loading.visibility = View.GONE
+        time.visibility = View.VISIBLE
         timeline.show(null)
         PlaybackService.update(activity, null)
         PlaybackService.commands = null
@@ -1378,7 +1385,9 @@ class PlayTest(private val activity: Activity) {
         val current = Opening().also { opening = it }
         panel.visibility = View.VISIBLE
         controls.visibility = View.GONE
-        time.text = "جاري التجهيز..."
+        // The card has the page to itself until the sound can be heard
+        time.visibility = View.GONE
+        loading.start { back() }
         thread(name = "open-for-play") { open(uri, current) }
         remember(uri, "الملف الأصلي", current)
         takeBack(true)
@@ -1396,7 +1405,9 @@ class PlayTest(private val activity: Activity) {
                 null
             } ?: return@thread
             activity.runOnUiThread {
-                if (opening === owner && !owner.cancelled) nameProject(name.substringBeforeLast('.'))
+                if (opening !== owner || owner.cancelled) return@runOnUiThread
+                nameProject(name.substringBeforeLast('.'))
+                loading.name(name)
             }
         }
     }
@@ -1413,8 +1424,13 @@ class PlayTest(private val activity: Activity) {
             percent = now
             activity.runOnUiThread {
                 if (current.cancelled) return@runOnUiThread
-                if (loadedSource == null) time.text = "جاري التجهيز... $now%"
-                else preparing.text = "بيجهز باقي الملف... $now%"
+                val left = remainingSeconds(now, (System.nanoTime() - started) / 1_000_000)
+                if (loadedSource == null) {
+                    loading.progress(now, left)
+                } else {
+                    val wait = if (left == null) "" else " · باقي حوالي $left ث"
+                    preparing.busy("بيجهز باقي الملف $now%$wait\nاسمع دلوقتي، والتعديل لما يخلص", now)
+                }
             }
         }
 
@@ -1448,7 +1464,7 @@ class PlayTest(private val activity: Activity) {
                     decodingOver = true
                     decodedWhole = result.fold({ !it.isIncomplete }, { false })
                     completeLength()
-                    preparing.text = result.fold({ "" }, { "الملف اتقرا لحد هنا بس: ${it.userMessage()}" })
+                    preparing.note(result.fold({ "" }, { "الملف اتقرا لحد هنا بس: ${it.userMessage()}" }))
                 }
                 return@runOnUiThread
             }
@@ -1462,7 +1478,9 @@ class PlayTest(private val activity: Activity) {
                         decodedWhole = !audio.isIncomplete
                     }
                 },
-                onFailure = { if (!current.cancelled) time.text = it.userMessage() },
+                onFailure = {
+                    if (!current.cancelled) loading.fail(it.userMessage()) { pickAudio(PICK_FOR_PLAY) }
+                },
             )
         }
     }
@@ -1543,7 +1561,9 @@ class PlayTest(private val activity: Activity) {
         original = source
         history = null
         decodingOver = false
-        preparing.text = ""
+        preparing.clear()
+        loading.visibility = View.GONE
+        time.visibility = View.VISIBLE
         flash.visibility = if (checkingSync) View.INVISIBLE else View.GONE
         controls.visibility = View.VISIBLE
         val created = present(source.borrowed())
@@ -1749,14 +1769,14 @@ class PlayTest(private val activity: Activity) {
         val file = "media/insert-${++addedCount}"
         inserting = true
         shown?.refreshTools()
-        preparing.text = "بيجهز الملف المضاف..."
+        preparing.busy("بيجهز الملف المضاف…", null)
         thread(name = "insert") {
             var converted: AudioSource? = null
             fun finish(problem: String) = activity.runOnUiThread {
                 if (opening !== owner || owner.cancelled) return@runOnUiThread
                 inserting = false
                 shown?.refreshTools()
-                preparing.text = problem
+                preparing.note(problem)
             }
             try {
                 val opened = outcomeOf { activity.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open file") }
@@ -1774,7 +1794,7 @@ class PlayTest(private val activity: Activity) {
                                     }
                                     inserting = false
                                     shown?.refreshTools()
-                                    preparing.text = if (audio.isIncomplete) "الملف المضاف مش كامل" else ""
+                                    preparing.note(if (audio.isIncomplete) "الملف المضاف مش كامل" else "")
                                     added[file] = source to peaks
                                     val length = source.totalFrames
                                     val entry = Source(0, file, "insert", format.sampleRate, format.channels, length)
