@@ -154,6 +154,7 @@ class ScreensTest {
             }
         }
         for (wave in views.filterIsInstance<TimelineView>()) {
+            println("SCREENS $screen: wave ${(wave.height / dp).toInt()} of ${(root.height / dp).toInt()}dp")
             if (wave.height < 110 * dp) problems += "$screen: the wave is only ${(wave.height / dp).toInt()}dp high"
         }
     }
