@@ -125,7 +125,7 @@ class EditorLayout(
     private val toolbar = LinearLayout(context).apply {
         setBackgroundColor(BAR_COLOR)
         gravity = Gravity.CENTER_VERTICAL
-        addView(pinned, LinearLayout.LayoutParams(dp(72), WRAP))
+        addView(pinned, LinearLayout.LayoutParams(dp(64), WRAP))
         addView(divider())
         addView(scroll, share(1f))
     }
@@ -161,27 +161,29 @@ class EditorLayout(
 
             addView(row(View.LAYOUT_DIRECTION_RTL).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(selectionSlot, share(2f))
+                addView(selectionSlot, share(3f))
                 addView(preparingSlot, share(1f))
             })
             addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(waveSlot, LinearLayout.LayoutParams(MATCH, 0, 1f))
             addView(seekSlot, LinearLayout.LayoutParams(MATCH, WRAP))
-            addView(row().apply { for (one in zoomButtons) addView(one, share(1f)) })
+            // One row for what changes the sound's history and how much of it shows
             addView(row().apply {
-                addView(undoSlot, share(1.4f))
-                addView(loopSlot, share(1.3f))
-                addView(button(flag), share(0.8f))
-                addView(redoSlot, share(1.4f))
+                gravity = Gravity.CENTER_VERTICAL
+                addView(undoSlot, share(1f))
+                addView(redoSlot, share(1f))
+                addView(divider())
+                for (one in zoomButtons) addView(one, share(1f))
             })
             addView(toolbar, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(row().apply {
-                // Room for the floating LOG button, and as much again to stay centred
-                setPadding(dp(48), 0, dp(48), 0)
+                // The floating LOG button sits in this corner
+                setPadding(0, 0, dp(48), 0)
                 gravity = Gravity.CENTER_VERTICAL
+                addView(loopSlot, share(1f))
                 for (tool in transport) addView(button(tool), share(1f))
-                addView(playSlot, share(2f))
-                for (tool in afterPlay) addView(button(tool), share(1f))
+                addView(playSlot, share(1.6f))
+                for (tool in afterPlay + flag) addView(button(tool), share(1f))
             })
         } else {
             top.addView(button(back), LinearLayout.LayoutParams(dp(52), WRAP))
@@ -208,14 +210,18 @@ class EditorLayout(
                     }
                 }, LinearLayout.LayoutParams(dp(56), MATCH))
             }, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            addView(toolbar, LinearLayout.LayoutParams(MATCH, WRAP))
+            // One bar under the wave: the transport stays, the tools scroll beside it
             addView(row().apply {
+                setBackgroundColor(BAR_COLOR)
+                gravity = Gravity.CENTER_VERTICAL
                 // The floating LOG button sits in this corner
                 setPadding(0, 0, dp(48), 0)
-                for (tool in transport) addView(button(tool), share(1f))
-                addView(playSlot, share(1.6f))
-                addView(loopSlot, share(1.6f))
-                for (tool in afterPlay + flag) addView(button(tool), share(1f))
+                addView(loopSlot, LinearLayout.LayoutParams(dp(40), WRAP))
+                for (tool in transport) addView(button(tool), LinearLayout.LayoutParams(dp(40), WRAP))
+                addView(playSlot, LinearLayout.LayoutParams(dp(52), WRAP))
+                for (tool in afterPlay + flag) addView(button(tool), LinearLayout.LayoutParams(dp(40), WRAP))
+                addView(divider())
+                addView(toolbar, share(1f))
             })
         }
     }
@@ -278,7 +284,7 @@ class EditorLayout(
         }
         textSize = 11f
         gravity = Gravity.CENTER
-        minWidth = dp(64)
+        minWidth = dp(56)
         minHeight = dp(52)
         setPadding(dp(6), dp(2), dp(6), dp(2))
         val ripple = TypedValue()

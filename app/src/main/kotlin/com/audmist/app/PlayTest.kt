@@ -304,15 +304,7 @@ class PlayTest(private val activity: Activity) {
 
     /** Repeats the selection, or the whole sound when nothing is selected. */
     private fun applyLoop() {
-        loopButton.text = when {
-            !looping -> "تكرار: لا"
-            selection == null -> "تكرار: الكل"
-            else -> "تكرار: التحديد"
-        }
-        selectionLabel.text = selection?.let {
-            "التحديد: ${timebase.format(it.start)} ← ${timebase.format(it.end)}\n" +
-                "المدة ${timebase.format(it.length)}"
-        } ?: "مفيش تحديد"
+        labelControls()
         timeline.selection = selection
         timeline.looping = looping
         shown?.showTools(selection != null)
@@ -458,13 +450,58 @@ class PlayTest(private val activity: Activity) {
         timeline.reveal(frame)
     }
 
+    /**
+     * In words on the page. In an editor, signs and one line, whatever is
+     * selected or done: a label that grows would take height from the wave and
+     * move it under the finger.
+     */
+    private fun labelControls() {
+        val compact = shown != null
+        val playing = controller?.state?.status == PlaybackStatus.PLAYING
+        playButton.text = when {
+            !compact -> if (playing) "إيقاف مؤقت" else "تشغيل"
+            playing -> "⏸"
+            else -> "▶"
+        }
+        playButton.contentDescription = if (playing) "إيقاف مؤقت" else "تشغيل"
+        loopButton.text = when {
+            compact -> "🔁"
+            !looping -> "تكرار: لا"
+            selection == null -> "تكرار: الكل"
+            else -> "تكرار: التحديد"
+        }
+        loopButton.alpha = if (compact && !looping) 0.4f else 1f
+        loopButton.contentDescription = if (looping) "التكرار شغال" else "التكرار واقف"
+
+        val document = history
+        undoButton.text = if (compact) "↶" else document?.undoLabel?.let { "↶ تراجع: $it" } ?: "↶ تراجع"
+        redoButton.text = if (compact) "↷" else document?.redoLabel?.let { "↷ إعادة: $it" } ?: "↷ إعادة"
+
+        selectionLabel.isSingleLine = compact
+        selectionLabel.textSize = if (compact) 12f else 14f
+        selectionLabel.text = selection?.let {
+            val ends = "${timebase.format(it.start)} ← ${timebase.format(it.end)}"
+            val length = timebase.format(it.length)
+            if (compact) "$ends ($length)" else "التحديد: $ends\nالمدة $length"
+        } ?: "مفيش تحديد"
+
+        // Narrow in a bar, as wide as any button on the page
+        val dp = activity.resources.displayMetrics.density
+        for (button in listOf(playButton, loopButton, undoButton, redoButton)) {
+            val least = if (compact) 0 else (64 * dp).toInt()
+            button.minWidth = least
+            button.minimumWidth = least
+            val side = ((if (compact) 2 else 12) * dp).toInt()
+            button.setPadding(side, button.paddingTop, side, button.paddingBottom)
+        }
+    }
+
     /** Each says what it would do, and sleeps when there is nothing. */
     private fun showUndoRedo() {
         val document = history
         undoButton.isEnabled = document?.canUndo == true
         redoButton.isEnabled = document?.canRedo == true
-        undoButton.text = document?.undoLabel?.let { "↶ تراجع: $it" } ?: "↶ تراجع"
-        redoButton.text = document?.redoLabel?.let { "↷ إعادة: $it" } ?: "↷ إعادة"
+        labelControls()
         showMarkerChips()
     }
 
@@ -736,7 +773,7 @@ class PlayTest(private val activity: Activity) {
                 Tool("−") { timeline.zoom(0.5f) },
                 Tool("الكل") { timeline.showAll() },
             ),
-            fitSelection = Tool("⇔ المحدد") { timeline.zoomToSelection() },
+            fitSelection = Tool(if (upright) "⇔" else "⇔ المحدد") { timeline.zoomToSelection() },
             height = Tool("↕") { timeline.nextAmplitude() },
             transport = listOf(
                 Tool("⏮") { jumpToMarker(forward = false) },
@@ -885,6 +922,7 @@ class PlayTest(private val activity: Activity) {
         time.textSize = if (compact) 13f else 14f
         time.textDirection = View.TEXT_DIRECTION_LTR
         if (compact) time.setPadding(0, 0, 0, 0) else time.setPadding(24, 8, 24, 8)
+        labelControls()
         // Also while paused, when nothing else would write it again
         showPosition()
     }
@@ -1756,6 +1794,9 @@ class PlayTest(private val activity: Activity) {
             return
         }
         val focus = if (redo) document.redoFocus else document.undoFocus
+        // The editor's buttons are signs: say what was taken back, as Audacity's menu does
+        val name = if (redo) document.redoLabel else document.undoLabel
+        if (shown != null) toast("${if (redo) "إعادة" else "تراجع"}: $name")
         if (redo) document.redo() else document.undo()
         pasted = null
         showEdit()
@@ -1802,7 +1843,7 @@ class PlayTest(private val activity: Activity) {
 
     private fun show(state: PlaybackState) {
         val playing = state.status == PlaybackStatus.PLAYING
-        playButton.text = if (playing) "إيقاف مؤقت" else "تشغيل"
+        labelControls()
         panel.keepScreenOn = playing
         when (state.status) {
             PlaybackStatus.PLAYING -> if (!focus.acquire()) controller?.pause()

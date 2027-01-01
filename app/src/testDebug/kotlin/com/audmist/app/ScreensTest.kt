@@ -40,6 +40,7 @@ class ScreensTest {
     )
 
     private val problems = ArrayList<String>()
+    private val waves = ArrayList<Int>()
 
     @Test(timeout = 240_000)
     fun everyScreenFitsBothWays() {
@@ -71,12 +72,15 @@ class ScreensTest {
         set(player, "more", false)
         player.javaClass.getMethod("arrange").invoke(player)
         idle()
+        waves.clear()
         check(activity, "$phone editor")
         click(activity, "تحديد الكل")
         check(activity, "$phone editor with a selection")
         // An edit: undo then says what it would undo
         click(activity, "إسكات")
         check(activity, "$phone editor after an edit")
+        // Selecting and editing must not move the wave under the finger
+        if (waves.distinct().size > 1) problems += "$phone: the wave changes height: $waves"
         controller.pause().stop().destroy()
     }
 
@@ -154,6 +158,8 @@ class ScreensTest {
             }
         }
         for (wave in views.filterIsInstance<TimelineView>()) {
+            waves += wave.height
+            if (wave.height < 0.5 * root.height) problems += "$screen: the wave has less than half the height"
             println("SCREENS $screen: wave ${(wave.height / dp).toInt()} of ${(root.height / dp).toInt()}dp")
             if (wave.height < 110 * dp) problems += "$screen: the wave is only ${(wave.height / dp).toInt()}dp high"
         }
