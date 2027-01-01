@@ -798,7 +798,9 @@ class TimelineView(
         val span = (view.framesPerPixel * wide).toLong().coerceAtMost(total)
         val text = if (span < timebase.sampleRate / 100) "$span smp" else timebase.format(span)
         paint.color = Color.argb(200, 255, 255, 255)
-        canvas.drawText("↔ $text", wide - paint.measureText("↔ $text") - 4 * density, rulerHeight + 14 * density, paint)
+        // The height in decibels looks like a loud sound: say that it is on
+        val label = if (waveform.decibels) "dB   ↔ $text" else "↔ $text"
+        canvas.drawText(label, wide - paint.measureText(label) - 4 * density, rulerHeight + 14 * density, paint)
     }
 
     private fun drawRuler(canvas: Canvas, view: Viewport, wide: Float) {

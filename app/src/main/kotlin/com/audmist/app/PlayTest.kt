@@ -563,7 +563,11 @@ class PlayTest(private val activity: Activity) {
         playButton.contentDescription = if (playing) "إيقاف مؤقت" else "تشغيل"
         loopButton.foreground = if (!compact) null else TransportIcon(
             TransportIcon.Sign.LOOP, if (looping) Color.rgb(255, 196, 0) else Color.rgb(232, 232, 232), density)
-        loopButton.background = if (compact) loopRipple else pageLoopBackground
+        loopButton.background = when {
+            !compact -> pageLoopBackground
+            looping -> activeMark(density)
+            else -> loopRipple
+        }
         loopButton.text = when {
             compact -> ""
             !looping -> "تكرار: لا"
@@ -922,8 +926,8 @@ class PlayTest(private val activity: Activity) {
         val sign = TransportIcon.Sign.entries.associateBy { it.name }
         fun tool(
             name: String, icon: String, hint: String, ready: () -> Boolean = { true }, removes: Boolean = false,
-            action: () -> Unit,
-        ) = BarTool(sign.getValue(icon), name, hint, ready, removes, action)
+            active: () -> Boolean = { false }, action: () -> Unit,
+        ) = BarTool(sign.getValue(icon), name, hint, ready, active, removes, action)
         val paste = tool("لصق", "PASTE", "يلصق آخر جزء اتنسخ أو اتقص", ready = { clipboard != null }) { paste() }
         val fadeIn = tool("Fade In", "FADE_IN", "الصوت يعلى بالتدريج") { fadeSelection(isIn = true) }
         val fadeOut = tool("Fade Out", "FADE_OUT", "الصوت يوطى بالتدريج") { fadeSelection(isIn = false) }
@@ -962,7 +966,7 @@ class PlayTest(private val activity: Activity) {
                         tool("قص النهاية", "TRIM_END", "يشيل كل اللي بعد المؤشر", removes = true) { trim(start = false) },
                     ),
                     listOf(
-                        tool("إضافة ملف", "ADD_FILE", "يدخل ملف صوت عند المؤشر") { chooseInsert() },
+                        tool("إضافة ملف", "ADD_FILE", "يدخل ملف صوت عند المؤشر", active = { inserting }) { chooseInsert() },
                         tool("إضافة سكوت", "ADD_SILENCE", "يدخل ثانية سكوت عند المؤشر") { insertSilence() },
                     ),
                     listOf(fadeIn, fadeOut),
@@ -993,7 +997,7 @@ class PlayTest(private val activity: Activity) {
             editor.showHeight(it)
         }
         editor.showHeight(timeline.amplitude)
-        editor.showDisplay(displayName(timeline.display))
+        editor.showDisplay(displayName(timeline.display), timeline.display != TimelineDisplay.WAVE)
         return editor
     }
 
@@ -1005,8 +1009,9 @@ class PlayTest(private val activity: Activity) {
 
     private fun showDisplay(display: TimelineDisplay) {
         timeline.display = display
-        portrait.showDisplay(displayName(display))
-        landscape.showDisplay(displayName(display))
+        val changed = display != TimelineDisplay.WAVE
+        portrait.showDisplay(displayName(display), changed)
+        landscape.showDisplay(displayName(display), changed)
     }
 
     /** The three views under the button, the one on screen marked, as the menu of an Audacity track. */
@@ -1658,12 +1663,14 @@ class PlayTest(private val activity: Activity) {
         val temp = File.createTempFile("insert", ".wav", activity.cacheDir)
         val file = "media/insert-${++addedCount}"
         inserting = true
+        shown?.refreshTools()
         preparing.text = "بيجهز الملف المضاف..."
         thread(name = "insert") {
             var converted: AudioSource? = null
             fun finish(problem: String) = activity.runOnUiThread {
                 if (opening !== owner || owner.cancelled) return@runOnUiThread
                 inserting = false
+                shown?.refreshTools()
                 preparing.text = problem
             }
             try {
@@ -1681,6 +1688,7 @@ class PlayTest(private val activity: Activity) {
                                         return@runOnUiThread
                                     }
                                     inserting = false
+                                    shown?.refreshTools()
                                     preparing.text = if (audio.isIncomplete) "الملف المضاف مش كامل" else ""
                                     added[file] = source to peaks
                                     val length = source.totalFrames

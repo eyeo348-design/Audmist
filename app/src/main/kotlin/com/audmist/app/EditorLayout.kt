@@ -1,6 +1,8 @@
 package com.audmist.app
 
 import android.content.Context
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -20,6 +22,7 @@ private const val DIVIDER_COLOR = 0x33FFFFFF
 private const val ACCENT_COLOR = 0xFFFFC400.toInt()
 private const val TRANSPORT_COLOR = 0xFF101218.toInt()
 private const val REMOVES_COLOR = 0xFFFF8A80.toInt()
+private const val SELECTING_COLOR = 0xFF16294A.toInt()
 private const val SIGN_COLOR = 0xFFE8E8E8.toInt()
 
 /** A button of this layout: what it says and does. */
@@ -40,10 +43,22 @@ class BarTool(
     val hint: String,
     /** Faint while it has nothing to work with; a tap still says why. */
     val ready: () -> Boolean = { true },
+    /** On while what it started is still going, or what it switched is still on. */
+    val active: () -> Boolean = { false },
     /** What takes sound away is marked. */
     val removes: Boolean = false,
     val action: () -> Unit,
 )
+
+/**
+ * Behind whatever is on, the same everywhere: a pill in the colour of the
+ * playhead, as Audacity holds its button down.
+ */
+fun activeMark(density: Float) = GradientDrawable().apply {
+    cornerRadius = 12 * density
+    setColor(0x40FFC400)
+    setStroke((1.5f * density).toInt(), 0xFFFFC400.toInt())
+}
 
 /**
  * What the bottom bar offers at one moment: [pinned] never scrolls away, the
@@ -146,13 +161,17 @@ class EditorLayout(
     }
 
     private val displayButton = button(display)
+    private var displayBackground: Drawable? = null
 
     /** Where the menu of views opens. */
     val displayAnchor: View get() = displayButton
 
     /** The button says what is on the screen now. */
-    fun showDisplay(name: String) {
+    fun showDisplay(name: String, changed: Boolean) {
         displayButton.text = "$name ▾"
+        // Marked while it is not the usual wave
+        if (displayBackground == null) displayBackground = displayButton.background
+        displayButton.background = if (changed) activeMark(density) else displayBackground
     }
 
     private val zoomButtons = zoom.map { button(it) } + fitButton + heightButton + displayButton
@@ -306,16 +325,33 @@ class EditorLayout(
             // They share the width when it is enough, and scroll when it is not
             for (tool in group) tools.addView(barButton(tool), LinearLayout.LayoutParams(WRAP, WRAP, 1f))
         }
+        // Which set the bar holds is seen from across the room: blue is the selection's
+        toolbar.setBackgroundColor(if (hasSelection) SELECTING_COLOR else BAR_COLOR)
         refreshTools()
         val place = scrolled[hasSelection] ?: 0
         scroll.post { scroll.scrollTo(place, 0) }
+    }
+
+    /** The pill while [on], else what shows that a finger is down. */
+    private fun mark(view: View, on: Boolean) {
+        view.isSelected = on
+        if (on) {
+            view.background = activeMark(density)
+        } else {
+            val ripple = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+            view.setBackgroundResource(ripple.resourceId)
+        }
     }
 
     private val onBar = ArrayList<Pair<BarTool, View>>()
 
     /** For what became possible, or stopped being, without the bar changing. */
     fun refreshTools() {
-        for ((tool, view) in onBar) view.alpha = if (tool.ready()) 1f else 0.4f
+        for ((tool, view) in onBar) {
+            view.alpha = if (tool.ready()) 1f else 0.4f
+            mark(view, tool.active())
+        }
     }
 
     private fun barButton(tool: BarTool, color: Int = if (tool.removes) REMOVES_COLOR else SIGN_COLOR) =
@@ -330,9 +366,7 @@ class EditorLayout(
             minWidth = dp(56)
             minHeight = dp(52)
             setPadding(dp(6), dp(4), dp(6), dp(2))
-            val ripple = TypedValue()
-            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
-            setBackgroundResource(ripple.resourceId)
+            mark(this, false)
             isClickable = true
             isFocusable = true
             tooltipText = tool.hint
