@@ -1,5 +1,8 @@
 package com.audmist.app
 
+import android.util.TypedValue
+import android.graphics.drawable.GradientDrawable
+import android.graphics.Color
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
@@ -263,6 +266,11 @@ class PlayTest(private val activity: Activity) {
         })
     }
     private val playButton = Button(activity).apply {
+        // Stop, as Audacity's square does: back to the start
+        setOnLongClickListener {
+            controller?.stop()
+            true
+        }
         setOnClickListener {
             val current = controller ?: return@setOnClickListener
             if (current.state.status == PlaybackStatus.PLAYING) current.pause() else startPlaying()
@@ -460,22 +468,42 @@ class PlayTest(private val activity: Activity) {
         timeline.reveal(frame)
     }
 
+    /* How the two borrowed buttons of the transport look on the page, and in an editor */
+    private val pagePlayBackground by lazy { playButton.background }
+    private val pageLoopBackground by lazy { loopButton.background }
+    private val playCircle = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.rgb(255, 196, 0))
+    }
+    private val loopRipple by lazy {
+        val ripple = TypedValue()
+        activity.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+        activity.getDrawable(ripple.resourceId)
+    }
+
     /**
      * In words on the page. In an editor, signs and one line, whatever is
      * selected or done: a label that grows would take height from the wave and
      * move it under the finger.
      */
     private fun labelControls() {
+        // Kept before the first change
+        pagePlayBackground
+        pageLoopBackground
         val compact = shown != null
         val playing = controller?.state?.status == PlaybackStatus.PLAYING
-        playButton.text = when {
-            !compact -> if (playing) "إيقاف مؤقت" else "تشغيل"
-            playing -> "⏸"
-            else -> "▶"
-        }
+        val density = activity.resources.displayMetrics.density
+        playButton.text = if (compact) "" else if (playing) "إيقاف مؤقت" else "تشغيل"
+        // In the editor a round button in the colour of the playhead
+        playButton.foreground = if (!compact) null else TransportIcon(
+            if (playing) TransportIcon.Sign.PAUSE else TransportIcon.Sign.PLAY, Color.BLACK, density)
+        playButton.background = if (compact) playCircle else pagePlayBackground
         playButton.contentDescription = if (playing) "إيقاف مؤقت" else "تشغيل"
+        loopButton.foreground = if (!compact) null else TransportIcon(
+            TransportIcon.Sign.LOOP, if (looping) Color.rgb(255, 196, 0) else Color.rgb(232, 232, 232), density)
+        loopButton.background = if (compact) loopRipple else pageLoopBackground
         loopButton.text = when {
-            compact -> "🔁"
+            compact -> ""
             !looping -> "تكرار: لا"
             selection == null -> "تكرار: الكل"
             else -> "تكرار: التحديد"
@@ -777,7 +805,7 @@ class PlayTest(private val activity: Activity) {
             export = Tool(if (upright) "⤴" else "⤴ تصدير") { toast("التصدير لسه متعملش، جاي في مهمته") },
             history = Tool(if (upright) "📜" else "📜 السجل") { showHistory() },
             more = Tool("⋮") { showMore(true) },
-            flag = Tool("🚩") { addMarker() },
+            flag = Tool("علامة جديدة", { addMarker() }, TransportIcon.Sign.FLAG, hold = { showMarkers() }),
             zoom = listOf(
                 Tool("+") { timeline.zoom(2f) },
                 Tool("−") { timeline.zoom(0.5f) },
@@ -787,12 +815,14 @@ class PlayTest(private val activity: Activity) {
             height = Tool("↕") { timeline.nextAmplitude() },
             display = Tool("موجة") { chooseDisplay() },
             transport = listOf(
-                Tool("⏮") { jumpToMarker(forward = false) },
-                Tool("−5") { controller?.skip(-5L * timebase.sampleRate) },
+                Tool("العلامة السابقة", { jumpToMarker(forward = false) }, TransportIcon.Sign.PREVIOUS,
+                    hold = { controller?.seek(0) }),
+                Tool("رجوع 5 ثواني", { controller?.skip(-5L * timebase.sampleRate) }, TransportIcon.Sign.BACK_FIVE),
             ),
             afterPlay = listOf(
-                Tool("+5") { controller?.skip(5L * timebase.sampleRate) },
-                Tool("⏭") { jumpToMarker(forward = true) },
+                Tool("تقديم 5 ثواني", { controller?.skip(5L * timebase.sampleRate) }, TransportIcon.Sign.FORWARD_FIVE),
+                Tool("العلامة التالية", { jumpToMarker(forward = true) }, TransportIcon.Sign.NEXT,
+                    hold = { controller?.seek(total) }),
             ),
             plain = ToolSet(
                 pinned = BarTool("⛶", "تحديد الكل", "يحدد الملف كله") {

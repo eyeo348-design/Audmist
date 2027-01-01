@@ -142,13 +142,14 @@ class ScreensTest {
         val free = ArrayList<Pair<String, Rect>>()
         for (view in targets) {
             val label = (view as TextView).text.toString().replace('\n', ' ')
+                .ifEmpty { view.contentDescription?.toString().orEmpty() }
             // The log button of debug builds is small on purpose; what it covers still counts
             if (label != "LOG" && (view.width < 32 * dp || view.height < 32 * dp)) {
                 problems += "$screen: '$label' is ${(view.width / dp).toInt()}x${(view.height / dp).toInt()}dp"
                 continue
             }
             val lines = view.layout
-            if (lines != null) {
+            if (lines != null && view.text.isNotEmpty()) {
                 if (lines.height + view.compoundPaddingTop + view.compoundPaddingBottom > view.height + 2) {
                     problems += "$screen: '$label' does not fit its height"
                 }

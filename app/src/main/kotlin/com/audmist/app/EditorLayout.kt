@@ -21,9 +21,18 @@ private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 private const val BAR_COLOR = 0xFF17191F.toInt()
 private const val DIVIDER_COLOR = 0x33FFFFFF
 private const val ACCENT_COLOR = 0xFFFFC400.toInt()
+private const val TRANSPORT_COLOR = 0xFF101218.toInt()
+private const val SIGN_COLOR = 0xFFE8E8E8.toInt()
 
 /** A button of this layout: what it says and does. */
-class Tool(val label: String, val action: () -> Unit)
+class Tool(
+    val label: String,
+    val action: () -> Unit,
+    /** A button of the transport shows this instead of its label. */
+    val sign: TransportIcon.Sign? = null,
+    /** What a long press does, when it does something. */
+    val hold: (() -> Unit)? = null,
+)
 
 /** A tool of the bottom bar: a sign over its name, and what a long press explains. */
 class BarTool(val icon: String, val name: String, val hint: String, val action: () -> Unit)
@@ -187,13 +196,15 @@ class EditorLayout(
                 for (one in zoomButtons) addView(one, share(1f))
             })
             addView(toolbar, LinearLayout.LayoutParams(MATCH, WRAP))
+            // The transport is a bar of its own at the very foot, under the thumb
             addView(row().apply {
-                // The floating LOG button sits in this corner
-                setPadding(0, 0, dp(48), 0)
+                setBackgroundColor(TRANSPORT_COLOR)
                 gravity = Gravity.CENTER_VERTICAL
+                // Room for the floating LOG button, and as much again: play stays in the middle
+                setPadding(dp(48), dp(4), dp(48), dp(4))
                 addView(loopSlot, share(1f))
                 for (tool in transport) addView(button(tool), share(1f))
-                addView(playSlot, share(1.6f))
+                addView(playSlot, LinearLayout.LayoutParams(dp(64), WRAP))
                 for (tool in afterPlay + flag) addView(button(tool), share(1f))
             })
         } else {
@@ -254,7 +265,9 @@ class EditorLayout(
         borrow(redo, redoSlot)
         borrow(markers, markerSlot)
         borrow(wave, waveSlot, MATCH)
-        borrow(play, playSlot)
+        // Round, and the largest thing on the bar
+        val size = dp(if (upright) 56 else 44)
+        borrow(play, playSlot, size, size)
         borrow(loop, loopSlot)
         if (upright) borrow(seek, seekSlot)
         view.visibility = View.VISIBLE
@@ -315,12 +328,12 @@ class EditorLayout(
         }
     }
 
-    private fun borrow(child: View, into: FrameLayout, height: Int = WRAP) {
+    private fun borrow(child: View, into: FrameLayout, height: Int = WRAP, width: Int = MATCH) {
         val home = child.parent as ViewGroup
         val index = home.indexOfChild(child)
         val params = child.layoutParams
         home.removeView(child)
-        into.addView(child, FrameLayout.LayoutParams(MATCH, height))
+        into.addView(child, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
         returns += {
             into.removeView(child)
             home.addView(child, index, params)
@@ -330,13 +343,29 @@ class EditorLayout(
     private fun share(weight: Float) = LinearLayout.LayoutParams(0, WRAP, weight)
 
     private fun button(tool: Tool) = Button(context).apply {
-        text = tool.label
+        val sign = tool.sign
+        if (sign == null) {
+            text = tool.label
+        } else {
+            foreground = TransportIcon(sign, SIGN_COLOR, density)
+            contentDescription = tool.label
+            tooltipText = tool.label
+            val ripple = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+            setBackgroundResource(ripple.resourceId)
+        }
+        tool.hold?.let { hold ->
+            setOnLongClickListener {
+                hold()
+                true
+            }
+        }
         textSize = 12f
         isAllCaps = false
         minWidth = 0
         minimumWidth = 0
         minHeight = 0
-        minimumHeight = dp(40)
+        minimumHeight = dp(if (tool.sign == null) 40 else 48)
         setPadding(dp(4), 0, dp(4), 0)
         setOnClickListener { tool.action() }
     }
