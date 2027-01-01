@@ -67,6 +67,9 @@ private const val MOST_AMPLITUDE = 16f
 /** How long the reason for a zoom that stopped stays. */
 private const val TOLD_MILLIS = 900L
 
+/** Pieces of the strip that shows the spectrogram's colours. */
+private const val HEAT_STEPS = 64
+
 /** What the fingers on the view are doing now; how it starts is in core's Gestures. */
 private enum class Gesture { NONE, TAP, PAN, SCRUB, SELECT, EDGE, ZOOM, DIVIDER }
 
@@ -820,17 +823,23 @@ class TimelineView(
         paint.color = Palette.TRACK
         canvas.drawRect(0f, rulerHeight, view.xOf(total).coerceAtMost(wide), tall, paint)
 
-        selection?.let {
-            paint.color = Palette.SELECTION_FILL
-            canvas.drawRect(view.xOf(it.start), rulerHeight, view.xOf(it.end), tall, paint)
-        }
-
         val areas = displayAreas(drawnShare, rulerHeight, tall)
+        // The blue goes under the wave only: over a spectrogram it would change
+        // what its colours say
+        areas.wave?.let { band ->
+            selection?.let {
+                paint.color = Palette.SELECTION_FILL
+                canvas.drawRect(view.xOf(it.start), band.top, view.xOf(it.end), band.bottom, paint)
+            }
+        }
         areas.wave?.let {
             waveform.draw(canvas, view, wide.toInt() + 1, it.top, it.bottom, scrubbed ?: playhead, total)
         }
         // The selection, the markers and the line are drawn after, across both
-        areas.spectrum?.let { drawSpectrumPlace(canvas, it, wide) }
+        areas.spectrum?.let {
+            drawSpectrumPlace(canvas, it, wide)
+            shadeUnselected(canvas, view, it, wide)
+        }
         drawCuts(canvas, view, wide, tall)
         drawRuler(canvas, view, wide)
         drawSpan(canvas, view, wide, tall)
@@ -856,7 +865,29 @@ class TimelineView(
         canvas.drawLine(0f, area.top, wide, area.top, paint)
         paint.color = Palette.white(150)
         val text = "الطيف (Spectrogram) — جاي في مهمته"
-        canvas.drawText(text, (wide - paint.measureText(text)) / 2, area.top + area.height / 2, paint)
+        val middle = area.top + area.height / 2
+        canvas.drawText(text, (wide - paint.measureText(text)) / 2, middle, paint)
+        // Its colours, weakest to loudest: to see them beside the selection already
+        if (area.height < 48 * density) return
+        val left = -shift
+        val step = (wide - left) / HEAT_STEPS
+        for (i in 0 until HEAT_STEPS) {
+            paint.color = Palette.heat(i / (HEAT_STEPS - 1f))
+            canvas.drawRect(left + i * step, middle + 6 * density, left + (i + 1) * step + 1, middle + 16 * density, paint)
+        }
+    }
+
+    /**
+     * On the spectrogram the selection keeps its true colours and the rest is
+     * darkened, so nothing is tinted.
+     */
+    private fun shadeUnselected(canvas: Canvas, view: Viewport, area: Band, wide: Float) {
+        val range = selection?.takeIf { !it.isEmpty } ?: return
+        paint.color = Palette.shade(150)
+        val from = view.xOf(range.start)
+        val to = view.xOf(range.end)
+        if (from > -shift) canvas.drawRect(-shift, area.top, from, area.bottom, paint)
+        if (to < wide) canvas.drawRect(to, area.top, wide, area.bottom, paint)
     }
 
     private fun drawGrip(canvas: Canvas, y: Float) {
@@ -1000,6 +1031,7 @@ class TimelineView(
                 canvas.drawLine(end, rulerHeight, end, tall, paint)
             }
             val name = marker.name.take(18)
+            halo(canvas, x, rulerHeight, tall)
             paint.color = Palette.MARKER
             paint.strokeWidth = 1.5f * density
             canvas.drawLine(x, rulerHeight, x, tall, paint)
@@ -1009,14 +1041,22 @@ class TimelineView(
         }
     }
 
+    /** A dark rim, so that a line is seen over the brightest colour under it. */
+    private fun halo(canvas: Canvas, x: Float, top: Float, bottom: Float) {
+        paint.color = Palette.shade(170)
+        paint.strokeWidth = 4 * density
+        canvas.drawLine(x, top, x, bottom, paint)
+    }
+
     /** The ends of the selection, with a grip in the middle to take hold of. */
     private fun drawEdges(canvas: Canvas, view: Viewport, tall: Float) {
         val range = selection ?: return
-        paint.color = Palette.SELECTION_TEXT
-        paint.strokeWidth = 2 * density
         val middle = (rulerHeight + tall) / 2
         for (frame in listOf(range.start, range.end)) {
             val x = view.xOf(frame)
+            halo(canvas, x, rulerHeight, tall)
+            paint.color = Palette.SELECTION_TEXT
+            paint.strokeWidth = 2 * density
             canvas.drawLine(x, rulerHeight, x, tall, paint)
             canvas.drawRoundRect(x - 5 * density, middle - 16 * density, x + 5 * density, middle + 16 * density,
                 5 * density, 5 * density, paint)
@@ -1027,6 +1067,7 @@ class TimelineView(
     private fun drawPlayhead(canvas: Canvas, view: Viewport, tall: Float) {
         val x = view.xOf(scrubbed ?: playhead)
         val half = 6 * density
+        halo(canvas, x, rulerHeight, tall)
         paint.color = Palette.ACCENT
         paint.strokeWidth = 2 * density
         canvas.drawLine(x, 0f, x, tall, paint)

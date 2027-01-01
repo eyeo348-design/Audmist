@@ -45,6 +45,30 @@ object Palette {
     const val REMOVES = 0xFFFF8A80.toInt()
     const val CLIPPED = 0xFFFF5050.toInt()
 
+    /**
+     * The colours of the spectrogram, from silence to the loudest: violet,
+     * magenta, pink, near white, as Audacity's range but without its blue. Blue
+     * is the selection's, yellow the line's and green the markers', so none of
+     * them is here: the test holds that.
+     */
+    val HEAT = intArrayOf(
+        SPECTRUM, 0xFF2A1052.toInt(), 0xFF5A1878.toInt(), 0xFF8E2581.toInt(),
+        0xFFC13A72.toInt(), 0xFFE45A6C.toInt(), 0xFFF58C8C.toInt(), 0xFFFFE8EC.toInt(),
+    )
+
+    /** The colour of a [level] of loudness, 0 for silence to 1. */
+    fun heat(level: Float): Int {
+        val at = level.coerceIn(0f, 1f) * (HEAT.size - 1)
+        val low = at.toInt().coerceAtMost(HEAT.size - 2)
+        val part = at - low
+        fun mix(shift: Int): Int {
+            val from = HEAT[low] shr shift and 0xFF
+            val to = HEAT[low + 1] shr shift and 0xFF
+            return (from + (to - from) * part + 0.5f).toInt() shl shift
+        }
+        return (0xFF shl 24) or mix(16) or mix(8) or mix(0)
+    }
+
     /** Lines and labels over the wave, thinner or stronger. */
     fun white(alpha: Int): Int = (alpha shl 24) or 0x00FFFFFF
 

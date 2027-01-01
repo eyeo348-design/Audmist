@@ -1,6 +1,7 @@
 package com.audmist.app
 
 import com.audmist.ui.Palette
+import kotlin.math.abs
 import kotlin.math.pow
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,5 +40,38 @@ class PaletteTest {
         for (color in listOf(Palette.WAVE_PLAYED, Palette.WAVE_AHEAD, Palette.MARKER, Palette.ACCENT, Palette.CLIPPED)) {
             assertTrue(Integer.toHexString(color), contrast(color, Palette.TRACK) >= 3)
         }
+    }
+
+    private fun hue(color: Int): Float {
+        val r = (color shr 16 and 0xFF) / 255f
+        val g = (color shr 8 and 0xFF) / 255f
+        val b = (color and 0xFF) / 255f
+        val high = maxOf(r, g, b)
+        val spread = high - minOf(r, g, b)
+        if (spread == 0f) return 0f
+        val degrees = 60 * when (high) {
+            r -> (g - b) / spread
+            g -> 2 + (b - r) / spread
+            else -> 4 + (r - g) / spread
+        }
+        return (degrees + 360) % 360
+    }
+
+    @Test
+    fun theSpectrogramHasNoColourOfTheSelectionTheLineOrTheMarkers() {
+        val taken = listOf(Palette.SELECTION, Palette.SELECTION_TEXT, Palette.ACCENT, Palette.MARKER)
+        for (step in 0..100) {
+            val color = Palette.heat(step / 100f)
+            for (other in taken) {
+                val apart = abs(hue(color) - hue(other))
+                assertTrue("step $step: ${Integer.toHexString(color)}", minOf(apart, 360 - apart) >= 35)
+            }
+        }
+    }
+
+    @Test
+    fun aLouderSoundIsAlwaysBrighter() {
+        val lights = (0..100).map { light(Palette.heat(it / 100f)) }
+        assertTrue(lights.zipWithNext().all { (low, high) -> high >= low })
     }
 }
