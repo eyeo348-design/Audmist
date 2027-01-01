@@ -15,7 +15,7 @@ class CrashActivity : Activity() {
         super.onCreate(savedInstanceState)
         val report = TextView(this).apply {
             text = intent.getStringExtra(EXTRA_REPORT) ?: "No report"
-            textSize = 12f
+            textSize = Type.CAPTION
             typeface = Typeface.MONOSPACE
             textDirection = View.TEXT_DIRECTION_LTR
             setTextIsSelectable(true)
@@ -23,7 +23,7 @@ class CrashActivity : Activity() {
         }
         val title = TextView(this).apply {
             text = "حصل خطأ وقفل التطبيق"
-            textSize = 20f
+            textSize = Type.HEADLINE
             setPadding(24, 24, 24, 24)
         }
         val close = Button(this).apply {

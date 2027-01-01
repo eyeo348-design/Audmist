@@ -1,5 +1,6 @@
 package com.audmist.app
 
+import com.audmist.ui.Type
 import com.audmist.ui.Palette
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
@@ -101,7 +102,8 @@ class EditorLayout(
     private fun dp(value: Int) = (value * density).toInt()
 
     private val title = TextView(context).apply {
-        textSize = 15f
+        textSize = Type.TITLE
+        typeface = Type.STRONG
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.MIDDLE
         textDirection = View.TEXT_DIRECTION_FIRST_STRONG
@@ -345,7 +347,7 @@ class EditorLayout(
     private fun barButton(tool: BarTool, color: Int = if (tool.removes) Palette.REMOVES else Palette.TEXT) =
         TextView(context).apply {
             text = tool.name
-            textSize = 11f
+            textSize = Type.CAPTION
             setTextColor(color)
             maxLines = 1
             gravity = Gravity.CENTER
@@ -404,7 +406,7 @@ class EditorLayout(
                 true
             }
         }
-        textSize = 12f
+        textSize = Type.CAPTION
         isAllCaps = false
         minWidth = 0
         minimumWidth = 0

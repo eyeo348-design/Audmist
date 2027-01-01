@@ -33,7 +33,7 @@ private fun addLogButton(activity: Activity) {
         text = "LOG"
         // Small and faint: it floats over whatever is under it
         alpha = 0.45f
-        textSize = 10f
+        textSize = Type.CAPTION
         minWidth = 0
         minimumWidth = 0
         minHeight = 0

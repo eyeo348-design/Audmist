@@ -194,7 +194,7 @@ class TimelineView(
             invalidate()
         }
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11 * density }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = Type.CAPTION * density }
 
     /* The two fingers of a zoom, as last seen. */
     private var spreadX = 0f
@@ -751,7 +751,7 @@ class TimelineView(
             }
         }
         val size = paint.textSize
-        paint.textSize = 18 * density
+        paint.textSize = Type.READOUT * density
         val half = paint.measureText(text) / 2 + 12 * density
         val middle = width / 2f - shift
         val top = rulerHeight + 36 * density
@@ -1035,9 +1035,9 @@ class TimelineView(
             paint.color = Palette.MARKER
             paint.strokeWidth = 1.5f * density
             canvas.drawLine(x, rulerHeight, x, tall, paint)
-            canvas.drawRect(x, rulerHeight, x + paint.measureText(name) + 8 * density, rulerHeight + 15 * density, paint)
+            canvas.drawRect(x, rulerHeight, x + paint.measureText(name) + 8 * density, rulerHeight + 17 * density, paint)
             paint.color = Palette.ON_MARKER
-            canvas.drawText(name, x + 4 * density, rulerHeight + 11.5f * density, paint)
+            canvas.drawText(name, x + 4 * density, rulerHeight + 12.5f * density, paint)
         }
     }
 
@@ -1086,7 +1086,7 @@ class TimelineView(
         val text = timebase.format(scrubbed ?: playhead)
         val pad = 6 * density
         val size = paint.textSize
-        paint.textSize = 14 * density
+        paint.textSize = Type.BODY * density
         val half = paint.measureText(text) / 2 + pad
         paint.color = Palette.ACCENT
         val left = (x - half).coerceIn(-shift, maxOf(-shift, width - shift - 2 * half))
@@ -1111,7 +1111,7 @@ class TimelineView(
         val text = timebase.format(frame) + length
         val pad = 6 * density
         val size = paint.textSize
-        paint.textSize = 16 * density
+        paint.textSize = Type.TITLE * density
         val width = paint.measureText(text) + 2 * pad
         val left = (view.xOf(frame) - width / 2).coerceIn(0f, maxOf(wide - width, 0f))
         val top = rulerHeight + 4 * density

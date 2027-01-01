@@ -1,5 +1,6 @@
 package com.audmist.app
 
+import com.audmist.ui.Type
 import com.audmist.ui.Palette
 import android.text.style.StyleSpan
 import android.text.style.RelativeSizeSpan
@@ -116,6 +117,8 @@ private const val DISPLAY_KEY = "timeline_display"
 private const val WAVE_SHARE_KEY = "wave_share"
 private const val METER_FLOOR_DB = -48f
 private const val DELAY_KEY = "extra_delay_ms"
+/** A lamp, not words. */
+private const val BEEP_SIGN_SIZE = 72f
 
 /** Temporary tool for debug builds: plays a picked file. */
 class PlayTest(private val activity: Activity) {
@@ -165,7 +168,7 @@ class PlayTest(private val activity: Activity) {
     /** Lights up as each beep of the sync check should be heard. */
     private val flash = TextView(activity).apply {
         text = "●"
-        textSize = 72f
+        textSize = BEEP_SIGN_SIZE
         gravity = android.view.Gravity.CENTER
         visibility = View.GONE
     }
@@ -498,7 +501,7 @@ class PlayTest(private val activity: Activity) {
         }
         val list = TextView(activity).apply {
             this.text = text
-            textSize = 15f
+            textSize = Type.TITLE
             setPadding(48, 24, 48, 24)
         }
         AlertDialog.Builder(activity)
@@ -653,10 +656,10 @@ class PlayTest(private val activity: Activity) {
         val between = if (compact && !turned) "   " else "\n"
         selectionLabel.maxLines = if (compact && !turned) 1 else 2
         if (compact) {
-            selectionLabel.setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, TypedValue.COMPLEX_UNIT_SP)
+            selectionLabel.setAutoSizeTextTypeUniformWithConfiguration(Type.SMALLEST, Type.BODY.toInt(), 1, TypedValue.COMPLEX_UNIT_SP)
         } else {
             selectionLabel.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE)
-            selectionLabel.textSize = 14f
+            selectionLabel.textSize = Type.BODY
         }
         val range = selection
         // The blue of the selection on the wave
@@ -1196,10 +1199,10 @@ class PlayTest(private val activity: Activity) {
         time.gravity = android.view.Gravity.CENTER_VERTICAL
         // In a narrow bar it shrinks to fit, never cut
         if (compact) {
-            time.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, TypedValue.COMPLEX_UNIT_SP)
+            time.setAutoSizeTextTypeUniformWithConfiguration(Type.SMALLEST, Type.TITLE.toInt(), 1, TypedValue.COMPLEX_UNIT_SP)
         } else {
             time.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE)
-            time.textSize = 14f
+            time.textSize = Type.BODY
         }
         time.textDirection = View.TEXT_DIRECTION_LTR
         if (compact) time.setPadding(0, 0, 0, 0) else time.setPadding(24, 8, 24, 8)

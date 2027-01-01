@@ -26,7 +26,7 @@ class LogsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         text = TextView(this).apply {
-            textSize = 12f
+            textSize = Type.CAPTION
             typeface = android.graphics.Typeface.MONOSPACE
             textDirection = View.TEXT_DIRECTION_LTR
             setTextIsSelectable(true)

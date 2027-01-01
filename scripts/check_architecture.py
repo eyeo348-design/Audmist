@@ -101,6 +101,17 @@ for module in ("app", "ui"):
             if COLOR.search(line.split("//")[0]):
                 errors.append(f"{source.relative_to(ROOT)}:{number}: colours come from Palette")
 
+# One scale of text: a size is named in Type.kt. TransportIcon draws on its own
+# grid, where a number is part of a picture
+SIZE = re.compile(r"textSize\s*=\s*\d|TextTypeUniformWithConfiguration\(\s*\d")
+for module in ("app", "ui"):
+    for source in (ROOT / module / "src/main").rglob("*.kt"):
+        if source.name in ("Type.kt", "TransportIcon.kt"):
+            continue
+        for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
+            if SIZE.search(line.split("//")[0]):
+                errors.append(f"{source.relative_to(ROOT)}:{number}: text sizes come from Type")
+
 # The system's widgets read theirs from XML: no colour there that Palette lacks
 palette = (ROOT / "ui/src/main/kotlin/com/audmist/ui/Palette.kt").read_text(encoding="utf-8").upper()
 xml = (ROOT / "app/src/main/res/values/colors.xml").read_text(encoding="utf-8")

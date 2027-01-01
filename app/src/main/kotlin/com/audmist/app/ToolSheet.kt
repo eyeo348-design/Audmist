@@ -1,5 +1,6 @@
 package com.audmist.app
 
+import com.audmist.ui.Type
 import com.audmist.ui.Palette
 import android.app.Activity
 import android.app.AlertDialog
@@ -31,7 +32,8 @@ fun showToolSheet(activity: Activity, sections: List<SheetSection>, columns: Int
     for (section in sections) {
         list.addView(TextView(activity).apply {
             text = section.title
-            textSize = 13f
+            textSize = Type.BODY
+            typeface = Type.STRONG
             setTextColor(Palette.ACCENT)
             setPadding(dp(4), dp(12), dp(4), dp(2))
         })
@@ -41,7 +43,7 @@ fun showToolSheet(activity: Activity, sections: List<SheetSection>, columns: Int
                     addView(Button(activity).apply {
                         text = tool.name
                         isAllCaps = false
-                        textSize = 13f
+                        textSize = Type.BODY
                         setOnClickListener {
                             if (!tool.stays) sheet.dismiss()
                             tool.action()

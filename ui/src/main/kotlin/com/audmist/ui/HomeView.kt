@@ -8,6 +8,6 @@ import com.audmist.core.AppInfo
 
 fun homeView(context: Context, buildInfo: String): View = TextView(context).apply {
     text = "${AppInfo.NAME}\n$buildInfo"
-    textSize = 24f
+    textSize = Type.HEADLINE
     gravity = Gravity.CENTER
 }
