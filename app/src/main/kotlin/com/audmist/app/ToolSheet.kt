@@ -45,7 +45,7 @@ fun showToolSheet(activity: Activity, sections: List<SheetSection>, columns: Int
                             if (!tool.stays) sheet.dismiss()
                             tool.action()
                         }
-                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 }
                 // A short last row keeps the width of the others
                 repeat(columns - row.size) {
