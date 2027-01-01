@@ -50,6 +50,8 @@ import com.audmist.audio.contentDigest
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
 import com.audmist.core.DEFAULT_WAVE_SHARE
+import com.audmist.core.AppGesture
+import com.audmist.core.GesturePlace
 import com.audmist.core.TimelineDisplay
 import com.audmist.core.typedRange
 import com.audmist.core.AppLog
@@ -467,6 +469,7 @@ class PlayTest(private val activity: Activity) {
             SheetSection("العرض والملف", listOf(
                 SheetTool("${mark(timeline.inDecibels)}الموجة بالديسيبل") { toggleDecibels() },
                 SheetTool("🔒 فحص الملف الأصلي") { checkOriginals() },
+                SheetTool("👆 دليل الإيماءات") { showGestures() },
             )),
         )
         // The page of tests is the upright one
@@ -474,6 +477,30 @@ class PlayTest(private val activity: Activity) {
             sections += SheetSection("للمطور", listOf(SheetTool("صفحة الاختبار") { showMore(true) }))
         }
         showToolSheet(activity, sections, columns = if (turned) 4 else 2)
+    }
+
+    /** The list of core's Gestures, as a help page. */
+    private fun showGestures() {
+        val text = SpannableStringBuilder()
+        for (place in GesturePlace.entries) {
+            val start = text.length
+            text.append(if (start == 0) place.title else "\n\n${place.title}")
+            text.setSpan(StyleSpan(Typeface.BOLD), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(ForegroundColorSpan(Color.rgb(255, 196, 0)), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            for (gesture in AppGesture.entries.filter { it.place == place }) {
+                text.append("\n• ${gesture.how}: ${gesture.does}")
+            }
+        }
+        val list = TextView(activity).apply {
+            this.text = text
+            textSize = 15f
+            setPadding(48, 24, 48, 24)
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("دليل الإيماءات")
+            .setView(ScrollView(activity).apply { addView(list) })
+            .setPositiveButton("تمام", null)
+            .show()
     }
 
     private fun jumpButton(label: String, jump: (PlaybackController) -> Unit) = Button(activity).apply {

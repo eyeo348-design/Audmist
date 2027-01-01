@@ -27,6 +27,11 @@ import com.audmist.core.edgeAt
 import com.audmist.core.edgeScroll
 import com.audmist.core.pinched
 import com.audmist.core.spreadFactor
+import com.audmist.core.touchStart
+import com.audmist.core.isDoubleTap
+import com.audmist.core.TouchStart
+import com.audmist.core.GestureReach
+import com.audmist.core.DOUBLE_TAP_ZOOM
 import com.audmist.core.snapped
 import com.audmist.core.dragged
 import com.audmist.core.Edge
@@ -44,6 +49,7 @@ import com.audmist.core.within
 import com.audmist.core.zoomLimits
 import kotlin.math.abs
 
+/** What the fingers on the view are doing now; how it starts is in core's Gestures. */
 private enum class Gesture { NONE, TAP, PAN, SCRUB, SELECT, EDGE, ZOOM, DIVIDER }
 
 /**
@@ -225,9 +231,9 @@ class TimelineView(
 
     /** The grip of the divider: at the left, clear of the line in the middle. */
     private fun onDivider(x: Float, y: Float): Boolean {
-        if (display != TimelineDisplay.BOTH || x > 72 * density) return false
+        if (display != TimelineDisplay.BOTH || x > GestureReach.DIVIDER_ZONE * density) return false
         val split = rulerHeight + (height - rulerHeight) * drawnShare
-        return abs(y - split) <= 18 * density
+        return abs(y - split) <= GestureReach.DIVIDER * density
     }
 
     /** How many times the height is magnified now. */
@@ -297,10 +303,10 @@ class TimelineView(
     /** The marker whose flag is under a finger, if any. */
     private fun flagAt(view: Viewport, x: Float, y: Float): Marker? {
         // Taller than drawn: a finger is not a pointer
-        if (y < rulerHeight || y > rulerHeight + 28 * density) return null
+        if (y < rulerHeight || y > rulerHeight + GestureReach.FLAG_HEIGHT * density) return null
         return markers.lastOrNull {
             val from = view.xOf(it.range.start)
-            x >= from && x <= from + maxOf(paint.measureText(it.name.take(18)) + 8 * density, 32 * density)
+            x >= from && x <= from + maxOf(paint.measureText(it.name.take(18)) + 8 * density, GestureReach.FLAG_LEAST_WIDTH * density)
         }
     }
 
@@ -419,7 +425,8 @@ class TimelineView(
         override fun run() {
             val view = viewport ?: return
             if (gesture != Gesture.SELECT && gesture != Gesture.EDGE) return
-            val by = edgeScroll(lastX + shift, width.toFloat(), 32 * density, 12 * density)
+            val by = edgeScroll(lastX + shift, width.toFloat(), GestureReach.SCROLL_ZONE * density,
+                GestureReach.SCROLL_STEP * density)
             if (by != 0f) {
                 viewport = view.scrolledBy(by).within(total, width.toFloat())
                 drag(viewport ?: return, lastX)
@@ -440,14 +447,13 @@ class TimelineView(
                 downRawX = event.x
                 downFrame = playhead
                 before = selection
-                grabbable = selection?.let { view.edgeAt(it, x, 16 * density) }
+                grabbable = selection?.let { view.edgeAt(it, x, GestureReach.SELECTION_EDGE * density) }
                 val onRuler = event.y < rulerHeight
-                gesture = when {
-                    onDivider(event.x, event.y) -> Gesture.DIVIDER
-                    grabbable != null && onRuler -> Gesture.EDGE
-                    // Centred, the ruler drags the sound like the wave does
-                    !onRuler || centred -> Gesture.TAP
-                    else -> Gesture.SCRUB
+                gesture = when (touchStart(onDivider(event.x, event.y), grabbable != null, onRuler, centred)) {
+                    TouchStart.DIVIDER -> Gesture.DIVIDER
+                    TouchStart.EDGE -> Gesture.EDGE
+                    TouchStart.TAP -> Gesture.TAP
+                    TouchStart.SCRUB -> Gesture.SCRUB
                 }
                 if (onRuler || gesture == Gesture.DIVIDER) keepTouch()
                 if (gesture == Gesture.SCRUB) scrubbed = view.seekTarget(x, total)
@@ -556,7 +562,7 @@ class TimelineView(
         val oldY = spreadY
         val oldMiddle = middleX
         holdFingers(event, 0, 1)
-        val least = 40 * density
+        val least = GestureReach.PINCH_LEAST * density
         val factor = if (upright) 1f else spreadFactor(oldX, spreadX, least)
         if (factor != 1f) zoomChosen = true
         viewport = if (centred) {
@@ -602,11 +608,11 @@ class TimelineView(
     }
 
     private fun snap(view: Viewport, x: Float, targets: List<Long>): Long =
-        view.snapped(x, targets, 6 * density, total)
+        view.snapped(x, targets, GestureReach.SNAP * density, total)
 
     private fun doubleTap(time: Long, x: Float) {
-        val again = time - tappedAt < ViewConfiguration.getDoubleTapTimeout() && abs(x - tappedX) < slop * 3
-        if (again) zoom(4f, x)
+        val again = isDoubleTap(time - tappedAt, ViewConfiguration.getDoubleTapTimeout(), x - tappedX, slop)
+        if (again) zoom(DOUBLE_TAP_ZOOM, x)
         tappedAt = if (again) 0 else time
         tappedX = x
     }
