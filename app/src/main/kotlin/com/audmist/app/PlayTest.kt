@@ -30,6 +30,7 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -39,6 +40,7 @@ import com.audmist.audio.PlaybackFocus
 import com.audmist.audio.contentDigest
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
+import com.audmist.core.DEFAULT_WAVE_SHARE
 import com.audmist.core.TimelineDisplay
 import com.audmist.core.AppLog
 import com.audmist.core.AudioSource
@@ -99,6 +101,7 @@ private const val ORIGINAL = "media/original"
 private const val GAIN_FROM = -30f
 private const val CLEAN_CUTS_KEY = "cuts_at_zero"
 private const val DISPLAY_KEY = "timeline_display"
+private const val WAVE_SHARE_KEY = "wave_share"
 private const val METER_FLOOR_DB = -48f
 private const val DELAY_KEY = "extra_delay_ms"
 
@@ -158,8 +161,11 @@ class PlayTest(private val activity: Activity) {
             val saved = OutputKind.entries.associateWith { preferences.getInt(delayKey(it), 0) }
             val clean = preferences.getBoolean(CLEAN_CUTS_KEY, true)
             val display = preferences.getString(DISPLAY_KEY, null)
+            val share = preferences.getFloat(WAVE_SHARE_KEY, DEFAULT_WAVE_SHARE)
             activity.runOnUiThread {
                 cleanCuts.isChecked = clean
+                timeline.bothShare = share
+                timeline.onBothShare = { preferences.edit().putFloat(WAVE_SHARE_KEY, it).apply() }
                 showDisplay(TimelineDisplay.entries.firstOrNull { it.name == display } ?: TimelineDisplay.WAVE)
                 delays.putAll(saved)
                 showDelay()
@@ -779,7 +785,7 @@ class PlayTest(private val activity: Activity) {
             ),
             fitSelection = Tool(if (upright) "⇔" else "⇔ المحدد") { timeline.zoomToSelection() },
             height = Tool("↕") { timeline.nextAmplitude() },
-            display = Tool("موجة") { nextDisplay() },
+            display = Tool("موجة") { chooseDisplay() },
             transport = listOf(
                 Tool("⏮") { jumpToMarker(forward = false) },
                 Tool("−5") { controller?.skip(-5L * timebase.sampleRate) },
@@ -845,15 +851,28 @@ class PlayTest(private val activity: Activity) {
         landscape.showDisplay(displayName(display))
     }
 
-    /** Wave, both, spectrogram, and round again, as the views of a track in Audacity. */
-    private fun nextDisplay() {
-        val next = when (timeline.display) {
-            TimelineDisplay.WAVE -> TimelineDisplay.BOTH
-            TimelineDisplay.BOTH -> TimelineDisplay.SPECTRUM
-            TimelineDisplay.SPECTRUM -> TimelineDisplay.WAVE
+    /** The three views under the button, the one on screen marked, as the menu of an Audacity track. */
+    private fun chooseDisplay() {
+        val anchor = shown?.displayAnchor ?: return
+        val menu = PopupMenu(activity, anchor)
+        for (display in TimelineDisplay.entries) {
+            val title = when (display) {
+                TimelineDisplay.WAVE -> "〰 الموجة"
+                TimelineDisplay.SPECTRUM -> "▦ الطيف"
+                TimelineDisplay.BOTH -> "◫ الاتنين (اسحب الفاصل)"
+            }
+            menu.menu.add(0, display.ordinal, display.ordinal, title).isChecked = display == timeline.display
         }
-        showDisplay(next)
-        preferences.edit().putString(DISPLAY_KEY, next.name).apply()
+        menu.menu.setGroupCheckable(0, true, true)
+        // Checkable only now: mark it again
+        menu.menu.findItem(timeline.display.ordinal).isChecked = true
+        menu.setOnMenuItemClickListener {
+            val display = TimelineDisplay.entries[it.itemId]
+            showDisplay(display)
+            preferences.edit().putString(DISPLAY_KEY, display.name).apply()
+            true
+        }
+        menu.show()
     }
 
     private fun nameProject(name: CharSequence) {

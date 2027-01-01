@@ -11,6 +11,10 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.animation.ValueAnimator
+import com.audmist.core.DEFAULT_WAVE_SHARE
+import com.audmist.core.WAVE_SHARES
+import com.audmist.core.waveShare
 import com.audmist.core.Band
 import com.audmist.core.TimelineDisplay
 import com.audmist.core.displayAreas
@@ -40,7 +44,7 @@ import com.audmist.core.within
 import com.audmist.core.zoomLimits
 import kotlin.math.abs
 
-private enum class Gesture { NONE, TAP, PAN, SCRUB, SELECT, EDGE, ZOOM }
+private enum class Gesture { NONE, TAP, PAN, SCRUB, SELECT, EDGE, ZOOM, DIVIDER }
 
 /**
  * The timeline: a ruler, the waveform, the selection and the playhead. A tap goes there, a
@@ -170,9 +174,52 @@ class TimelineView(
     /** The wave, the spectrogram or both; kept from one file to the next. */
     var display = TimelineDisplay.WAVE
         set(value) {
+            if (field == value) return
             field = value
-            invalidate()
+            slideTo(waveShare(value, bothShare))
         }
+
+    /** The wave's part when both are shown; the divider drags it. */
+    var bothShare = DEFAULT_WAVE_SHARE
+        set(value) {
+            field = value.coerceIn(WAVE_SHARES)
+            if (display == TimelineDisplay.BOTH) {
+                slide?.cancel()
+                drawnShare = field
+                invalidate()
+            }
+        }
+
+    /** Told when the finger that dragged the divider lifts. */
+    var onBothShare: (Float) -> Unit = {}
+
+    private var drawnShare = 1f
+    private var slide: ValueAnimator? = null
+
+    /** The change of view slides, so that the eye follows where the wave went. */
+    private fun slideTo(share: Float) {
+        slide?.cancel()
+        if (!isAttachedToWindow || !isLaidOut) {
+            drawnShare = share
+            invalidate()
+            return
+        }
+        slide = ValueAnimator.ofFloat(drawnShare, share).apply {
+            duration = 150
+            addUpdateListener {
+                drawnShare = it.animatedValue as Float
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    /** The grip of the divider: at the left, clear of the line in the middle. */
+    private fun onDivider(x: Float, y: Float): Boolean {
+        if (display != TimelineDisplay.BOTH || x > 72 * density) return false
+        val split = rulerHeight + (height - rulerHeight) * drawnShare
+        return abs(y - split) <= 18 * density
+    }
 
     /** How many times the height is magnified now. */
     val amplitude: Float get() = waveform.amplitude
@@ -385,12 +432,13 @@ class TimelineView(
                 grabbable = selection?.let { view.edgeAt(it, x, 16 * density) }
                 val onRuler = event.y < rulerHeight
                 gesture = when {
+                    onDivider(event.x, event.y) -> Gesture.DIVIDER
                     grabbable != null && onRuler -> Gesture.EDGE
                     // Centred, the ruler drags the sound like the wave does
                     !onRuler || centred -> Gesture.TAP
                     else -> Gesture.SCRUB
                 }
-                if (onRuler) keepTouch()
+                if (onRuler || gesture == Gesture.DIVIDER) keepTouch()
                 if (gesture == Gesture.SCRUB) scrubbed = view.seekTarget(x, total)
                 if (gesture == Gesture.EDGE) startEdge()
                 if (gesture == Gesture.TAP) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
@@ -441,6 +489,7 @@ class TimelineView(
                         viewport = view.scrolledBy(lastX - x).within(total, width.toFloat())
                     }
                     Gesture.SCRUB -> scrubbed = view.seekTarget(x, total)
+                    Gesture.DIVIDER -> bothShare = (event.y - rulerHeight) / (height - rulerHeight)
                     // Not before the finger moves: a touch alone changes nothing
                     Gesture.SELECT, Gesture.EDGE -> if (x != lastX) {
                         drag(view, x)
@@ -468,6 +517,7 @@ class TimelineView(
                     performClick()
                     if (gesture == Gesture.TAP) doubleTap(event.eventTime, x)
                 }
+                if (gesture == Gesture.DIVIDER) onBothShare(bothShare)
                 val dragged = scrubbed
                 if (centred && gesture == Gesture.PAN && dragged != null) {
                     onSeek(dragged)
@@ -572,7 +622,7 @@ class TimelineView(
             canvas.drawRect(view.xOf(it.start), rulerHeight, view.xOf(it.end), tall, paint)
         }
 
-        val areas = displayAreas(display, rulerHeight, tall)
+        val areas = displayAreas(drawnShare, rulerHeight, tall)
         areas.wave?.let {
             waveform.draw(canvas, view, wide.toInt() + 1, it.top, it.bottom, scrubbed ?: playhead, total)
         }
@@ -584,6 +634,7 @@ class TimelineView(
         drawMarkers(canvas, view, wide, tall)
 
         drawEdges(canvas, view, tall)
+        if (display == TimelineDisplay.BOTH) areas.spectrum?.let { drawGrip(canvas, it.top) }
         drawPlayhead(canvas, view, tall)
         drawFingerTime(canvas, view, wide)
         canvas.restore()
@@ -599,6 +650,13 @@ class TimelineView(
         paint.color = Color.argb(150, 255, 255, 255)
         val text = "الطيف (Spectrogram) — جاي في مهمته"
         canvas.drawText(text, (wide - paint.measureText(text)) / 2, area.top + area.height / 2, paint)
+    }
+
+    private fun drawGrip(canvas: Canvas, y: Float) {
+        // Against the left of the screen, wherever the drawing has started
+        val left = 8 * density - shift
+        paint.color = Color.argb(220, 255, 255, 255)
+        canvas.drawRoundRect(left, y - 4 * density, left + 40 * density, y + 4 * density, 4 * density, 4 * density, paint)
     }
 
     private fun drawCuts(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {

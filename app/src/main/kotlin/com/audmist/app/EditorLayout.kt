@@ -131,9 +131,12 @@ class EditorLayout(
 
     private val displayButton = button(display)
 
+    /** Where the menu of views opens. */
+    val displayAnchor: View get() = displayButton
+
     /** The button says what is on the screen now. */
     fun showDisplay(name: String) {
-        displayButton.text = name
+        displayButton.text = "$name ▾"
     }
 
     private val zoomButtons = zoom.map { button(it) } + fitButton + heightButton + displayButton

@@ -22,6 +22,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowPopupMenu
 
 /**
  * Lays every screen out, upright and on its side, on a phone like the one the
@@ -80,9 +81,19 @@ class ScreensTest {
         click(activity, "إسكات")
         check(activity, "$phone editor after an edit")
         // Wave, both, spectrogram: the button goes round and nothing else moves
-        for (name in listOf("موجة", "اتنين", "طيف")) {
-            click(activity, name)
-            check(activity, "$phone editor after '$name'")
+        var name = "موجة"
+        for ((item, next) in listOf(2 to "اتنين", 1 to "طيف", 0 to "موجة")) {
+            click(activity, "$name ▾")
+            val menu = ShadowPopupMenu.getLatestPopupMenu()
+            if (menu == null || !shadowOf(menu).isShowing) {
+                problems += "$phone: the menu of views does not open"
+                break
+            }
+            menu.menu.performIdentifierAction(item, 0)
+            menu.dismiss()
+            idle()
+            name = next
+            check(activity, "$phone editor showing '$name'")
         }
         // Selecting and editing must not move the wave under the finger
         if (waves.distinct().size > 1) problems += "$phone: the wave changes height: $waves"
