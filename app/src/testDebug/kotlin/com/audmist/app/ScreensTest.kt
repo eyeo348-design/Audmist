@@ -12,6 +12,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.audmist.ui.CrashActivity
 import com.audmist.ui.LogsActivity
+import com.audmist.ui.Problem
+import com.audmist.ui.ProblemStrip
 import com.audmist.ui.TimelineView
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -90,6 +92,13 @@ class ScreensTest {
             sheet.dismiss()
             idle()
         }
+        // A failure is said over the wave, with its buttons whole
+        val problem = field(player, "problem") as ProblemStrip
+        problem.show(Problem.PLAYBACK, "الصوت وقف: مقدرناش نفتح السماعة، جرّب تقفل أي تطبيق صوت تاني") {}
+        idle()
+        check(activity, "$phone editor with a problem")
+        problem.clear()
+        idle()
         click(activity, "جاهز")
         val presets = ShadowAlertDialog.getLatestAlertDialog()
         if (presets == null || !presets.isShowing) {

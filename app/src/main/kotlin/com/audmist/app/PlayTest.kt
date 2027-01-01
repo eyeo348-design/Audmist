@@ -1,5 +1,7 @@
 package com.audmist.app
 
+import com.audmist.ui.ProblemStrip
+import com.audmist.ui.Problem
 import com.audmist.core.remainingSeconds
 import com.audmist.ui.LoadingCard
 import com.audmist.ui.StatusStrip
@@ -965,6 +967,13 @@ class PlayTest(private val activity: Activity) {
 
     private val preparing = StatusStrip(activity)
     private val loading = LoadingCard(activity)
+    private val problem = ProblemStrip(activity)
+    /** What is said over the wave: the work going on, and what went wrong. */
+    private val notices = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(preparing)
+        addView(problem)
+    }
 
     private val toEditor = Button(activity).apply {
         text = "↩ رجوع للمحرر"
@@ -978,7 +987,7 @@ class PlayTest(private val activity: Activity) {
         addView(toEditor)
         addView(loading)
         addView(time)
-        addView(preparing)
+        addView(notices)
         addView(flash)
         addView(controls)
     }
@@ -1003,7 +1012,7 @@ class PlayTest(private val activity: Activity) {
         ) { toggleDragSelects() }
         val presets = tool("جاهز", "PRESETS", "اختصارات جاهزة: مستوى الصوت، البداية والنهاية، نغمة") { showPresets() }
         val editor = EditorLayout(
-            activity, upright, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
+            activity, upright, time, notices, selectionLabel, undoButton, redoButton, markerRow, timeline,
             playButton, loopButton, seek,
             back = Tool("رجوع", TransportIcon.Sign.BACK) { back() },
             export = Tool("تصدير", TransportIcon.Sign.EXPORT) { toast("التصدير لسه متعملش، جاي في مهمته") },
@@ -1366,6 +1375,7 @@ class PlayTest(private val activity: Activity) {
         digests.clear()
         addedCount = 0
         preparing.clear()
+        problem.clear()
         loading.visibility = View.GONE
         time.visibility = View.VISIBLE
         timeline.show(null)
@@ -1547,7 +1557,16 @@ class PlayTest(private val activity: Activity) {
                         }
                         AppLog.i("Waveform", "Summary in ${(System.nanoTime() - started) / 1_000_000} ms")
                     },
-                    onFailure = { if (controller === owner) AppLog.e("Waveform", "Summary failed", it.cause) },
+                    onFailure = { failed ->
+                        if (controller !== owner) return@fold
+                        AppLog.e("Waveform", "Summary failed", failed.cause)
+                        activity.runOnUiThread {
+                            if (controller !== owner) return@runOnUiThread
+                            problem.show(Problem.WAVE, "الموجة ما اترسمتش، والتعديل مستنيها: ${failed.userMessage()}") {
+                                loadedSource?.let { again -> summarise(again, owner) }
+                            }
+                        }
+                    },
                 )
             } catch (e: CancellationException) {
                 // Another file was picked
@@ -1772,11 +1791,12 @@ class PlayTest(private val activity: Activity) {
         preparing.busy("بيجهز الملف المضاف…", null)
         thread(name = "insert") {
             var converted: AudioSource? = null
-            fun finish(problem: String) = activity.runOnUiThread {
+            fun finish(why: String) = activity.runOnUiThread {
                 if (opening !== owner || owner.cancelled) return@runOnUiThread
                 inserting = false
                 shown?.refreshTools()
-                preparing.note(problem)
+                preparing.clear()
+                problem.show(Problem.INSERT, "الملف ما اتضافش: $why") { chooseInsert() }
             }
             try {
                 val opened = outcomeOf { activity.contentResolver.openFileDescriptor(uri, "r") ?: error("Cannot open file") }
@@ -2013,9 +2033,11 @@ class PlayTest(private val activity: Activity) {
         val length = timebase.format(total)
         val result = document.execute(edit(label, focus = focus) { how().healed() })
         if (result is Outcome.Failure) {
-            toast(result.error.userMessage())
+            AppLog.e("Edits", "$label failed", result.error.cause)
+            problem.show(Problem.EDIT, "$label ما اتعملش، والملف زي ما هو: ${result.error.userMessage()}")
             return false
         }
+        problem.solved(Problem.EDIT)
         if (document.state == before) {
             toast("مفيش حاجة اتغيرت")
             return false
@@ -2321,10 +2343,12 @@ class PlayTest(private val activity: Activity) {
         meter.progress = ((1 - decibels / METER_FLOOR_DB) * 100).toInt()
         playhead?.update(state)
         report(state)
-        state.error?.let {
-            AppLog.e("PlayTest", "Playback failed", it.cause)
-            time.text = it.userMessage()
-            return
+        val error = state.error
+        if (error != null) {
+            AppLog.e("PlayTest", "Playback failed", error.cause)
+            problem.show(Problem.PLAYBACK, "الصوت وقف: ${error.userMessage()}") { startPlaying() }
+        } else if (playing) {
+            problem.solved(Problem.PLAYBACK)
         }
         showPosition()
         if (playing && !ticking) {

@@ -1,6 +1,7 @@
 package com.audmist.ui
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -141,6 +142,78 @@ class StatusStrip(context: Context) : LinearLayout(context) {
 
     fun clear() {
         words.text = ""
+        visibility = View.GONE
+    }
+}
+
+/** What went wrong. A new trouble takes the place of the old one. */
+enum class Problem { PLAYBACK, WAVE, INSERT, EDIT }
+
+/**
+ * A failure said inside the editor, which stays open with its edits: what
+ * happened, a way to try again when there is one, the log for who wants it, and
+ * a way to put it away. Unlike a toast it does not leave before it is read.
+ */
+class ProblemStrip(context: Context) : LinearLayout(context) {
+    private val density = resources.displayMetrics.density
+    private fun dp(value: Int) = (value * density).toInt()
+
+    private var shown: Problem? = null
+
+    private val words = TextView(context).apply {
+        textSize = Type.BODY
+        setTextColor(Palette.TEXT)
+        gravity = Gravity.CENTER
+    }
+
+    private fun button(label: String) = Button(context).apply {
+        text = label
+        textSize = Type.CAPTION
+        isAllCaps = false
+        minHeight = 0
+        minimumHeight = dp(40)
+    }
+
+    private val retry = button("حاول تاني")
+    private val details = button("السجل").apply {
+        setOnClickListener { context.startActivity(Intent(context, LogsActivity::class.java)) }
+    }
+    private val close = button("إخفاء").apply { setOnClickListener { clear() } }
+
+    init {
+        orientation = VERTICAL
+        setPadding(dp(8), dp(8), dp(8), dp(4))
+        background = GradientDrawable().apply {
+            cornerRadius = 8 * density
+            setColor(Palette.RAISED)
+            setStroke(dp(2), Palette.REMOVES)
+        }
+        addView(words, LayoutParams(MATCH, WRAP))
+        addView(LinearLayout(context).apply {
+            for (one in listOf(retry, details, close)) addView(one, LayoutParams(0, WRAP, 1f))
+        }, LayoutParams(MATCH, WRAP))
+        visibility = View.GONE
+    }
+
+    /** [again] is null when trying once more cannot help. */
+    fun show(problem: Problem, message: String, again: (() -> Unit)? = null) {
+        shown = problem
+        words.text = "⚠ $message"
+        retry.visibility = if (again == null) View.GONE else View.VISIBLE
+        retry.setOnClickListener {
+            clear()
+            again?.invoke()
+        }
+        visibility = View.VISIBLE
+    }
+
+    /** Gone by itself once what failed works: only if it is [problem] that shows. */
+    fun solved(problem: Problem) {
+        if (shown == problem) clear()
+    }
+
+    fun clear() {
+        shown = null
         visibility = View.GONE
     }
 }
