@@ -30,6 +30,7 @@ import com.audmist.core.minorTicks
 import com.audmist.core.edgeAt
 import com.audmist.core.edgeScroll
 import com.audmist.core.pinched
+import com.audmist.core.pinchesHeight
 import com.audmist.core.spreadFactor
 import com.audmist.core.heldTouch
 import com.audmist.core.HeldTouch
@@ -54,6 +55,10 @@ import com.audmist.core.wholeSound
 import com.audmist.core.within
 import com.audmist.core.zoomLimits
 import kotlin.math.abs
+import java.util.Locale
+
+/** The most the height of the wave is magnified. */
+private const val MOST_AMPLITUDE = 16f
 
 /** What the fingers on the view are doing now; how it starts is in core's Gestures. */
 private enum class Gesture { NONE, TAP, PAN, SCRUB, SELECT, EDGE, ZOOM, DIVIDER }
@@ -179,6 +184,11 @@ class TimelineView(
     /** Whether they zoom the height: decided by how they were put down. */
     private var upright = false
 
+    /** -1 or 1 while the zoom cannot go further out or in; 0 between. */
+    private var limit = 0
+    /** One tick for each pinch: fingers trembling at a limit must not buzz. */
+    private var buzzed = false
+
     /** Told when the magnification of the height changes. */
     var onAmplitude: (Float) -> Unit = {}
 
@@ -252,7 +262,7 @@ class TimelineView(
     }
 
     private fun magnify(amplitude: Float) {
-        waveform.amplitude = amplitude.coerceIn(1f, 16f)
+        waveform.amplitude = amplitude.coerceIn(1f, MOST_AMPLITUDE)
         onAmplitude(waveform.amplitude)
         invalidate()
     }
@@ -502,8 +512,11 @@ class TimelineView(
                 scrubbed = null
                 keepTouch()
                 if (event.pointerCount == 2) {
-                    upright = abs(event.getY(1) - event.getY(0)) > abs(event.getX(1) - event.getX(0))
+                    upright = pinchesHeight(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0))
                     holdFingers(event, 0, 1)
+                    // Already at a limit is not news
+                    limit = zoomLimit(view)
+                    buzzed = false
                 }
             }
 
@@ -623,6 +636,54 @@ class TimelineView(
             view.pinched(oldMiddle, middleX, factor, total, width.toFloat())
         }
         if (upright) magnify(waveform.amplitude * spreadFactor(oldY, spreadY, least))
+        val now = zoomLimit(viewport ?: view)
+        if (now != 0 && now != limit && !buzzed) {
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            buzzed = true
+        }
+        limit = now
+    }
+
+    private fun zoomLimit(view: Viewport): Int {
+        if (upright) return when {
+            waveform.amplitude >= MOST_AMPLITUDE -> 1
+            waveform.amplitude <= 1f -> -1
+            else -> 0
+        }
+        val limits = zoomLimits(total, width.toFloat())
+        return when {
+            view.framesPerPixel <= limits.start -> 1
+            view.framesPerPixel >= limits.endInclusive -> -1
+            else -> 0
+        }
+    }
+
+    /** What the two fingers are changing, in the middle where neither covers it. */
+    private fun drawPinch(canvas: Canvas, view: Viewport) {
+        if (gesture != Gesture.ZOOM) return
+        val text = if (upright) {
+            when (limit) {
+                1 -> "↕ أقصى ارتفاع"
+                -1 -> "↕ الارتفاع الأصلي"
+                else -> "↕ ×" + String.format(Locale.US, "%.1f", waveform.amplitude)
+            }
+        } else {
+            when (limit) {
+                1 -> "↔ أقصى تكبير"
+                -1 -> "↔ الملف كله"
+                else -> "↔ " + timebase.format((view.framesPerPixel * width).toLong().coerceAtMost(total))
+            }
+        }
+        val size = paint.textSize
+        paint.textSize = 18 * density
+        val half = paint.measureText(text) / 2 + 12 * density
+        val middle = width / 2f - shift
+        val top = rulerHeight + 36 * density
+        paint.color = Color.argb(220, 0, 0, 0)
+        canvas.drawRoundRect(middle - half, top, middle + half, top + 32 * density, 16 * density, 16 * density, paint)
+        paint.color = if (limit == 0) Color.WHITE else Color.rgb(255, 196, 0)
+        canvas.drawText(text, middle - half + 12 * density, top + 22 * density, paint)
+        paint.textSize = size
     }
 
     private fun startEdge() {
@@ -707,6 +768,7 @@ class TimelineView(
         if (display == TimelineDisplay.BOTH) areas.spectrum?.let { drawGrip(canvas, it.top) }
         drawPlayhead(canvas, view, tall)
         drawFingerTime(canvas, view, wide)
+        drawPinch(canvas, view)
         canvas.restore()
     }
 

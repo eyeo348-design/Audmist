@@ -1,5 +1,7 @@
 package com.audmist.core
 
+import kotlin.math.abs
+
 /*
  * Two fingers on the timeline.
  */
@@ -15,6 +17,15 @@ fun Viewport.pinched(fromX: Float, toX: Float, factor: Float, totalFrames: Long,
     val held = start + fromX * framesPerPixel
     return Viewport((held - toX * zoom).coerceAtLeast(0.0), zoom).within(totalFrames, width)
 }
+
+/** How much taller than wide two fingers must be put down to zoom the height. */
+const val UPRIGHT_PINCH = 1.5f
+
+/**
+ * Whether two fingers [dx] apart across and [dy] apart down zoom the height.
+ * A slanted pair means the time, which is zoomed far more often.
+ */
+fun pinchesHeight(dx: Float, dy: Float): Boolean = abs(dy) > abs(dx) * UPRIGHT_PINCH
 
 /**
  * How much the distance between two fingers grew. Distances under [least] count

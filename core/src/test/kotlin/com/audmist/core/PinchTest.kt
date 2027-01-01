@@ -1,5 +1,7 @@
 package com.audmist.core
 
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -32,5 +34,14 @@ class PinchTest {
     fun touchingFingersDoNotZoomWildly() {
         assertEquals(2f, spreadFactor(100f, 200f, 50f), 0f)
         assertEquals(1f, spreadFactor(2f, 20f, 50f), 0f)
+    }
+
+    @Test
+    fun aSlantedPairZoomsTheTime() {
+        assertFalse(pinchesHeight(300f, 20f))
+        assertFalse(pinchesHeight(200f, 200f))
+        assertFalse(pinchesHeight(200f, -290f))
+        assertTrue(pinchesHeight(200f, -310f))
+        assertTrue(pinchesHeight(0f, 300f))
     }
 }

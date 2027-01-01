@@ -102,8 +102,8 @@ enum class AppGesture(val place: GesturePlace, val how: String, val does: String
     DRAG(GesturePlace.WAVE, "سحب", "الطولي: يمرر الموجة. العرضي: يحرك الصوت تحت المؤشر"),
     FLICK(GesturePlace.WAVE, "سحبة سريعة", "يكمّل التمرير لوحده، ولمسة توقفه"),
     DRAG_EDGE(GesturePlace.WAVE, "سحب حافة التحديد", "يغيّر بدايته أو نهايته"),
-    PINCH_ACROSS(GesturePlace.WAVE, "إصبعين بالعرض", "تكبير الزمن مع التمرير"),
-    PINCH_UPRIGHT(GesturePlace.WAVE, "إصبعين بالطول", "ارتفاع الموجة"),
+    PINCH_ACROSS(GesturePlace.WAVE, "إصبعين بالعرض", "تكبير الزمن مع التمرير، ولو مايلين شوية برضه زمن"),
+    PINCH_UPRIGHT(GesturePlace.WAVE, "إصبعين بالطول", "ارتفاع الموجة، لما يكونوا فوق بعض بوضوح"),
     FLAG(GesturePlace.WAVE, "ضغطة على علم", "ينتقل للعلامة"),
     DIVIDER(GesturePlace.WAVE, "سحب المقبض الأبيض", "يقسم المساحة بين الموجة والطيف"),
 
