@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Dark on every phone, whatever its own setting: the studio of an audio
+         editor. No values-night beside this one, so nothing can differ -->
     <style name="Theme.Audmist" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorBackground">@color/background</item>
         <item name="android:colorBackgroundFloating">@color/raised</item>
@@ -12,5 +14,10 @@
         <item name="android:textColorSecondary">@color/text_dim</item>
         <item name="android:statusBarColor">@color/deep</item>
         <item name="android:navigationBarColor">@color/deep</item>
+        <!-- Light signs on those dark bars -->
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <!-- No maker's forced recolouring over colours chosen for contrast -->
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
     </style>
 </resources>
