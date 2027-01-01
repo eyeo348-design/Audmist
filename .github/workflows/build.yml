@@ -35,6 +35,12 @@ jobs:
           else
             echo "::warning::No fixed debug key, using a temporary one"
           fi
+      # The Android that the screen test runs on: fetched once, as the server
+      # refuses when asked too often
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
       - name: Unit tests
         run: gradle test --stacktrace
       - env:
