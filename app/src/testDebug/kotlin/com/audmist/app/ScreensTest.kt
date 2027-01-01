@@ -1,0 +1,156 @@
+package com.audmist.app
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Rect
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.ScrollView
+import android.widget.TextView
+import com.audmist.ui.CrashActivity
+import com.audmist.ui.LogsActivity
+import com.audmist.ui.TimelineView
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Lays every screen out, upright and on its side, on a phone like the one the
+ * app is made on and on a smaller one, and looks for what a finger could not
+ * use: a button off the screen, cut, squeezed or under another.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ScreensTest {
+    private val phones = listOf(
+        "w411dp-h890dp-port-280dpi",
+        "w890dp-h411dp-land-280dpi",
+        "w360dp-h640dp-port-320dpi",
+        "w640dp-h360dp-land-320dpi",
+    )
+
+    private val problems = ArrayList<String>()
+
+    @Test
+    fun everyScreenFitsBothWays() {
+        for (phone in phones) {
+            RuntimeEnvironment.setQualifiers(phone)
+            show<MainActivity>("$phone home") {}
+            show<LogsActivity>("$phone logs") {}
+            show<CrashActivity>(
+                "$phone crash",
+                Intent().putExtra(CrashActivity.EXTRA_REPORT, "java.lang.IllegalStateException: test\n".repeat(60)),
+            ) {}
+            editor(phone)
+        }
+        assertTrue("LAYOUT ${problems.size} problems\n" + problems.joinToString("\n") { "LAYOUT $it" }, problems.isEmpty())
+    }
+
+    /** The editor with the sound of the synchronisation test: nothing selected, then all of it. */
+    private fun editor(phone: String) {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        idle()
+        click(activity, "اختبار المزامنة")
+        // That test stays on its page; for this one it is a sound like any other
+        val player = field(activity, "playTest")!!
+        set(player, "checkingSync", false)
+        set(player, "more", false)
+        player.javaClass.getMethod("arrange").invoke(player)
+        idle()
+        check(activity, "$phone editor")
+        click(activity, "تحديد الكل")
+        check(activity, "$phone editor with a selection")
+        // An edit: undo then says what it would undo
+        click(activity, "إسكات")
+        check(activity, "$phone editor after an edit")
+        controller.pause().stop().destroy()
+    }
+
+    private inline fun <reified T : Activity> show(name: String, intent: Intent? = null, then: (T) -> Unit) {
+        val controller = Robolectric.buildActivity(T::class.java, intent).setup()
+        idle()
+        check(controller.get(), name)
+        then(controller.get())
+        controller.pause().stop().destroy()
+    }
+
+    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun field(owner: Any, name: String): Any? =
+        owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(owner)
+
+    private fun set(owner: Any, name: String, value: Any) =
+        owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(owner, value)
+
+    private fun everything(view: View): Sequence<View> = sequence {
+        if (view.visibility != View.VISIBLE) return@sequence
+        yield(view)
+        if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(everything(view.getChildAt(i)))
+    }
+
+    private fun click(activity: Activity, label: String) {
+        val button = everything(activity.window.decorView)
+            .filterIsInstance<TextView>().firstOrNull { it.isClickable && it.text.toString().endsWith(label) }
+        if (button == null) {
+            problems += "no button '$label'"
+            return
+        }
+        button.performClick()
+        idle()
+    }
+
+    private fun check(activity: Activity, screen: String) {
+        val root = activity.window.decorView
+        val bounds = Rect(0, 0, root.width, root.height)
+        val dp = activity.resources.displayMetrics.density
+        val views = everything(root).toList()
+        val targets = views.filter { it is Button || (it is TextView && it.isClickable && !it.isTextSelectable) }
+        val free = ArrayList<Pair<String, Rect>>()
+        for (view in targets) {
+            val label = (view as TextView).text.toString().replace('\n', ' ')
+            if (view.width < 32 * dp || view.height < 32 * dp) {
+                problems += "$screen: '$label' is ${(view.width / dp).toInt()}x${(view.height / dp).toInt()}dp"
+                continue
+            }
+            val lines = view.layout
+            if (lines != null) {
+                if (lines.height + view.compoundPaddingTop + view.compoundPaddingBottom > view.height + 2) {
+                    problems += "$screen: '$label' does not fit its height"
+                }
+                val text = view.text.toString()
+                val broken = (1 until lines.lineCount).any {
+                    val at = lines.getLineStart(it)
+                    at > 0 && !text[at - 1].isWhitespace()
+                }
+                if (broken) problems += "$screen: '$label' breaks inside a word"
+            }
+            // What scrolls may reach past the screen
+            if (generateSequence(view.parent) { it.parent }.any { it is ScrollView || it is HorizontalScrollView }) continue
+            val place = Rect()
+            view.getGlobalVisibleRect(place)
+            if (!bounds.contains(place) || place.width() < view.width || place.height() < view.height) {
+                problems += "$screen: '$label' is off the screen or cut: $place of ${view.width}x${view.height}"
+            }
+            free += label to place
+        }
+        for (i in free.indices) for (j in i + 1 until free.size) {
+            if (Rect.intersects(free[i].second, free[j].second)) {
+                problems += "$screen: '${free[i].first}' and '${free[j].first}' overlap"
+            }
+        }
+        for (wave in views.filterIsInstance<TimelineView>()) {
+            if (wave.height < 110 * dp) problems += "$screen: the wave is only ${(wave.height / dp).toInt()}dp high"
+        }
+    }
+}

@@ -339,7 +339,7 @@ class PlayTest(private val activity: Activity) {
         }
         AlertDialog.Builder(activity)
             .setTitle("اذهب إلى")
-            .setView(fields)
+            .setView(ScrollView(activity).apply { addView(fields) })
             .setPositiveButton("اذهب") { _, _ ->
                 // The sample wins when it was edited: it is the exact one
                 val sample = sampleField.text.toString().toLongOrNull()?.takeIf { it != position }

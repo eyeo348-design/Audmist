@@ -59,6 +59,11 @@ android {
         }
     }
 
+    // The screens are laid out on the computer, by the tests
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -73,4 +78,6 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":audio"))
     implementation(project(":ui"))
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
 }
