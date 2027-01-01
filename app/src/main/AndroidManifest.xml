@@ -8,7 +8,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Audmist"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.Audmist">
         <!-- The edits live in this screen, so no change of the phone may start it
              again: turning, dark mode, the size of text and the rest. The
              architecture check holds this list -->

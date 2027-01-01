@@ -1,5 +1,6 @@
 package com.audmist.app
 
+import com.audmist.ui.Palette
 import android.app.Activity
 import android.app.AlertDialog
 import android.view.Gravity
@@ -31,7 +32,7 @@ fun showToolSheet(activity: Activity, sections: List<SheetSection>, columns: Int
         list.addView(TextView(activity).apply {
             text = section.title
             textSize = 13f
-            setTextColor(0xFFFFC400.toInt())
+            setTextColor(Palette.ACCENT)
             setPadding(dp(4), dp(12), dp(4), dp(2))
         })
         for (row in section.tools.chunked(columns)) {

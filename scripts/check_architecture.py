@@ -91,6 +91,23 @@ missing = KEPT_THROUGH - set(declared[1].split("|") if declared else [])
 if missing:
     errors.append(f"AndroidManifest.xml: MainActivity configChanges lacks {', '.join(sorted(missing))}")
 
+# One colour system: a colour is named in Palette.kt and used by its name
+COLOR = re.compile(r"Color\.(rgb|argb|parseColor|hsv|HSVToColor|(?!TRANSPARENT)[A-Z]{3,})|0x[0-9A-Fa-f]{8}\b")
+for module in ("app", "ui"):
+    for source in (ROOT / module / "src/main").rglob("*.kt"):
+        if source.name == "Palette.kt":
+            continue
+        for number, line in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
+            if COLOR.search(line.split("//")[0]):
+                errors.append(f"{source.relative_to(ROOT)}:{number}: colours come from Palette")
+
+# The system's widgets read theirs from XML: no colour there that Palette lacks
+palette = (ROOT / "ui/src/main/kotlin/com/audmist/ui/Palette.kt").read_text(encoding="utf-8").upper()
+xml = (ROOT / "app/src/main/res/values/colors.xml").read_text(encoding="utf-8")
+for name, value in re.findall(r'<color name="([^"]+)">#([0-9A-Fa-f]{6})</color>', xml):
+    if f"0XFF{value.upper()}" not in palette:
+        errors.append(f"colors.xml: {name} is not a colour of Palette")
+
 if errors:
     print("Architecture check failed:")
     print("\n".join(errors))

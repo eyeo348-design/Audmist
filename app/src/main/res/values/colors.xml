@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For the system's widgets. The same values as ui/.../Palette.kt -->
+<resources>
+    <color name="deep">#0A101C</color>
+    <color name="background">#0E1525</color>
+    <color name="surface">#151D2F</color>
+    <color name="raised">#222D45</color>
+    <color name="text">#E8EAF0</color>
+    <color name="text_dim">#9AA3B5</color>
+    <color name="accent">#FFC400</color>
+</resources>

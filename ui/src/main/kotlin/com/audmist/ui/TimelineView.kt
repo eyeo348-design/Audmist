@@ -8,7 +8,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.HapticFeedbackConstants
@@ -753,9 +752,9 @@ class TimelineView(
         val half = paint.measureText(text) / 2 + 12 * density
         val middle = width / 2f - shift
         val top = rulerHeight + 36 * density
-        paint.color = Color.argb(220, 0, 0, 0)
+        paint.color = Palette.shade(220)
         canvas.drawRoundRect(middle - half, top, middle + half, top + 32 * density, 16 * density, 16 * density, paint)
-        paint.color = if (limit == 0) Color.WHITE else Color.rgb(255, 196, 0)
+        paint.color = if (limit == 0) Palette.TEXT else Palette.ACCENT
         canvas.drawText(text, middle - half + 12 * density, top + 22 * density, paint)
         paint.textSize = size
     }
@@ -812,17 +811,17 @@ class TimelineView(
         val view = shown() ?: return
         val tall = height.toFloat()
 
-        paint.color = Color.rgb(14, 21, 37)
+        paint.color = Palette.BACKGROUND
         canvas.drawRect(0f, 0f, width.toFloat(), tall, paint)
         canvas.save()
         canvas.translate(shift, 0f)
         // What is left of the width once the drawing has started further right
         val wide = width - shift
-        paint.color = Color.rgb(30, 42, 66)
+        paint.color = Palette.TRACK
         canvas.drawRect(0f, rulerHeight, view.xOf(total).coerceAtMost(wide), tall, paint)
 
         selection?.let {
-            paint.color = Color.argb(110, 80, 160, 255)
+            paint.color = Palette.SELECTION_FILL
             canvas.drawRect(view.xOf(it.start), rulerHeight, view.xOf(it.end), tall, paint)
         }
 
@@ -850,12 +849,12 @@ class TimelineView(
 
     /** The spectrogram's place. It is drawn here, on the wave's own axis of time. */
     private fun drawSpectrumPlace(canvas: Canvas, area: Band, wide: Float) {
-        paint.color = Color.rgb(20, 14, 34)
+        paint.color = Palette.SPECTRUM
         canvas.drawRect(0f, area.top, wide, area.bottom, paint)
-        paint.color = Color.argb(70, 255, 255, 255)
+        paint.color = Palette.white(70)
         paint.strokeWidth = density
         canvas.drawLine(0f, area.top, wide, area.top, paint)
-        paint.color = Color.argb(150, 255, 255, 255)
+        paint.color = Palette.white(150)
         val text = "الطيف (Spectrogram) — جاي في مهمته"
         canvas.drawText(text, (wide - paint.measureText(text)) / 2, area.top + area.height / 2, paint)
     }
@@ -863,7 +862,7 @@ class TimelineView(
     private fun drawGrip(canvas: Canvas, y: Float) {
         // Against the left of the screen, wherever the drawing has started
         val left = 8 * density - shift
-        paint.color = Color.argb(220, 255, 255, 255)
+        paint.color = Palette.white(220)
         canvas.drawRoundRect(left, y - 4 * density, left + 40 * density, y + 4 * density, 4 * density, 4 * density, paint)
     }
 
@@ -879,9 +878,9 @@ class TimelineView(
         if (to - from < 2 * half) return
         val middle = (from + to) / 2
         val top = rulerHeight + 20 * density
-        paint.color = Color.argb(220, 40, 90, 170)
+        paint.color = Palette.SELECTION_PILL
         canvas.drawRoundRect(middle - half, top, middle + half, top + 18 * density, 9 * density, 9 * density, paint)
-        paint.color = Color.WHITE
+        paint.color = Palette.TEXT
         canvas.drawText(text, middle - half + 5 * density, top + 13 * density, paint)
     }
 
@@ -957,7 +956,7 @@ class TimelineView(
         val long = maxOf((span / total * width).toFloat(), least)
         // Screen coordinates inside a drawing that may start further right
         val left = (first / total * width).toFloat().coerceAtMost(width - long) - shift
-        paint.color = Color.argb(150, 255, 255, 255)
+        paint.color = Palette.white(150)
         canvas.drawRect(left, tall - 3 * density, left + long, tall, paint)
     }
 
@@ -979,7 +978,7 @@ class TimelineView(
     }
 
     private fun drawCuts(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {
-        paint.color = Color.argb(150, 255, 255, 255)
+        paint.color = Palette.white(150)
         paint.strokeWidth = density
         for (cut in cuts) {
             val x = view.xOf(cut)
@@ -994,18 +993,18 @@ class TimelineView(
             val end = view.xOf(marker.range.end)
             if (x > wide || end < -wide / 3) continue
             if (!marker.range.isEmpty) {
-                paint.color = Color.argb(45, 80, 220, 140)
+                paint.color = Palette.MARKER_FILL
                 canvas.drawRect(x, rulerHeight, end, tall, paint)
-                paint.color = Color.rgb(80, 220, 140)
+                paint.color = Palette.MARKER
                 paint.strokeWidth = density
                 canvas.drawLine(end, rulerHeight, end, tall, paint)
             }
             val name = marker.name.take(18)
-            paint.color = Color.rgb(80, 220, 140)
+            paint.color = Palette.MARKER
             paint.strokeWidth = 1.5f * density
             canvas.drawLine(x, rulerHeight, x, tall, paint)
             canvas.drawRect(x, rulerHeight, x + paint.measureText(name) + 8 * density, rulerHeight + 15 * density, paint)
-            paint.color = Color.rgb(10, 30, 20)
+            paint.color = Palette.ON_MARKER
             canvas.drawText(name, x + 4 * density, rulerHeight + 11.5f * density, paint)
         }
     }
@@ -1013,7 +1012,7 @@ class TimelineView(
     /** The ends of the selection, with a grip in the middle to take hold of. */
     private fun drawEdges(canvas: Canvas, view: Viewport, tall: Float) {
         val range = selection ?: return
-        paint.color = Color.rgb(150, 200, 255)
+        paint.color = Palette.SELECTION_TEXT
         paint.strokeWidth = 2 * density
         val middle = (rulerHeight + tall) / 2
         for (frame in listOf(range.start, range.end)) {
@@ -1028,7 +1027,7 @@ class TimelineView(
     private fun drawPlayhead(canvas: Canvas, view: Viewport, tall: Float) {
         val x = view.xOf(scrubbed ?: playhead)
         val half = 6 * density
-        paint.color = Color.rgb(255, 196, 0)
+        paint.color = Palette.ACCENT
         paint.strokeWidth = 2 * density
         canvas.drawLine(x, 0f, x, tall, paint)
         handle.reset()
@@ -1048,10 +1047,10 @@ class TimelineView(
         val size = paint.textSize
         paint.textSize = 14 * density
         val half = paint.measureText(text) / 2 + pad
-        paint.color = Color.rgb(255, 196, 0)
+        paint.color = Palette.ACCENT
         val left = (x - half).coerceIn(-shift, maxOf(-shift, width - shift - 2 * half))
         canvas.drawRoundRect(left, tall - 22 * density, left + 2 * half, tall - 2 * density, 4 * density, 4 * density, paint)
-        paint.color = Color.BLACK
+        paint.color = Palette.ON_ACCENT
         canvas.drawText(text, left + pad, tall - 7 * density, paint)
         paint.textSize = size
     }
@@ -1075,9 +1074,9 @@ class TimelineView(
         val width = paint.measureText(text) + 2 * pad
         val left = (view.xOf(frame) - width / 2).coerceIn(0f, maxOf(wide - width, 0f))
         val top = rulerHeight + 4 * density
-        paint.color = Color.argb(230, 0, 0, 0)
+        paint.color = Palette.shade(230)
         canvas.drawRect(left, top, left + width, top + 26 * density, paint)
-        paint.color = Color.WHITE
+        paint.color = Palette.TEXT
         canvas.drawText(text, left + pad, top + 19 * density, paint)
         paint.textSize = size
     }
@@ -1086,7 +1085,7 @@ class TimelineView(
     private fun drawSpan(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {
         val span = (view.framesPerPixel * wide).toLong().coerceAtMost(total)
         val text = if (span < timebase.sampleRate / 100) "$span smp" else timebase.format(span)
-        paint.color = Color.argb(200, 255, 255, 255)
+        paint.color = Palette.white(200)
         // The height in decibels looks like a loud sound: say that it is on
         val label = if (waveform.decibels) "dB   ↔ $text" else "↔ $text"
         canvas.drawText(label, wide - paint.measureText(label) - 4 * density, rulerHeight + 14 * density, paint)
@@ -1102,10 +1101,10 @@ class TimelineView(
         var frame = (view.frameAt(0f) / step - 1).coerceAtLeast(0) * step
         while (frame <= total && view.xOf(frame) <= wide) {
             val x = view.xOf(frame)
-            paint.color = Color.argb(200, 255, 255, 255)
+            paint.color = Palette.white(200)
             canvas.drawLine(x, rulerHeight * 0.55f, x, rulerHeight, paint)
             canvas.drawText(rulerLabel(frame, step, rate), x + 3 * density, rulerHeight * 0.45f, paint)
-            paint.color = Color.argb(90, 255, 255, 255)
+            paint.color = Palette.white(90)
             for (part in 1 until parts) {
                 val small = frame + step * part / parts
                 if (small > total) break
@@ -1118,7 +1117,7 @@ class TimelineView(
     /** The selection along the bottom of the ruler, with a knob at each end to drag. */
     private fun drawSelectionBar(canvas: Canvas, view: Viewport) {
         val range = selection ?: return
-        paint.color = if (looping) Color.rgb(80, 210, 130) else Color.rgb(80, 160, 255)
+        paint.color = if (looping) Palette.MARKER else Palette.SELECTION
         val from = view.xOf(range.start)
         val to = view.xOf(range.end)
         canvas.drawRect(from, rulerHeight - 5 * density, to, rulerHeight, paint)

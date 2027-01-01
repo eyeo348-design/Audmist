@@ -1,5 +1,6 @@
 package com.audmist.app
 
+import com.audmist.ui.Palette
 import android.text.style.StyleSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.ForegroundColorSpan
@@ -8,7 +9,6 @@ import android.text.SpannableStringBuilder
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.graphics.drawable.GradientDrawable
-import android.graphics.Color
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
@@ -491,7 +491,7 @@ class PlayTest(private val activity: Activity) {
             val start = text.length
             text.append(if (start == 0) place.title else "\n\n${place.title}")
             text.setSpan(StyleSpan(Typeface.BOLD), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            text.setSpan(ForegroundColorSpan(Color.rgb(255, 196, 0)), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.setSpan(ForegroundColorSpan(Palette.ACCENT), start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             for (gesture in AppGesture.entries.filter { it.place == place }) {
                 text.append("\n• ${gesture.how}: ${gesture.does}")
             }
@@ -567,7 +567,7 @@ class PlayTest(private val activity: Activity) {
     private val pageLoopBackground by lazy { loopButton.background }
     private val playCircle = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.rgb(255, 196, 0))
+        setColor(Palette.ACCENT)
     }
     private val loopRipple by lazy {
         val ripple = TypedValue()
@@ -590,11 +590,11 @@ class PlayTest(private val activity: Activity) {
         playButton.text = if (compact) "" else if (playing) "إيقاف مؤقت" else "تشغيل"
         // In the editor a round button in the colour of the playhead
         playButton.foreground = if (!compact) null else TransportIcon(
-            if (playing) TransportIcon.Sign.PAUSE else TransportIcon.Sign.PLAY, Color.BLACK, density)
+            if (playing) TransportIcon.Sign.PAUSE else TransportIcon.Sign.PLAY, Palette.ON_ACCENT, density)
         playButton.background = if (compact) playCircle else pagePlayBackground
         playButton.contentDescription = if (playing) "إيقاف مؤقت" else "تشغيل"
         loopButton.foreground = if (!compact) null else TransportIcon(
-            TransportIcon.Sign.LOOP, if (looping) Color.rgb(255, 196, 0) else Color.rgb(232, 232, 232), density)
+            TransportIcon.Sign.LOOP, if (looping) Palette.ACCENT else Palette.TEXT, density)
         loopButton.background = when {
             !compact -> pageLoopBackground
             looping -> activeMark(density)
@@ -616,7 +616,7 @@ class PlayTest(private val activity: Activity) {
         fun counted(sign: String, steps: Int): CharSequence = if (steps == 0) sign else {
             SpannableStringBuilder("$sign $steps").apply {
                 setSpan(RelativeSizeSpan(0.75f), sign.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(ForegroundColorSpan(Color.rgb(255, 196, 0)), sign.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(Palette.ACCENT), sign.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
         undoButton.maxLines = if (compact) 1 else 2
@@ -660,7 +660,7 @@ class PlayTest(private val activity: Activity) {
         }
         val range = selection
         // The blue of the selection on the wave
-        selectionLabel.setTextColor(if (range == null) Color.rgb(170, 170, 170) else Color.rgb(150, 200, 255))
+        selectionLabel.setTextColor(if (range == null) Palette.TEXT_DIM else Palette.SELECTION_TEXT)
         selectionLabel.text = if (range == null) {
             "مفيش تحديد — دوس تكتبه"
         } else {
@@ -2159,7 +2159,7 @@ class PlayTest(private val activity: Activity) {
         }
         val text = SpannableStringBuilder(now).append(rest)
         val over = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        text.setSpan(ForegroundColorSpan(Color.rgb(255, 196, 0)), 0, now.length, over)
+        text.setSpan(ForegroundColorSpan(Palette.ACCENT), 0, now.length, over)
         text.setSpan(StyleSpan(Typeface.BOLD), 0, now.length, over)
         text.setSpan(RelativeSizeSpan(1.15f), 0, now.length, over)
         text.setSpan(RelativeSizeSpan(0.85f), now.length, text.length, over)

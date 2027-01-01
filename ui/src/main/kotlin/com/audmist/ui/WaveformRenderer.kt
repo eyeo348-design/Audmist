@@ -1,7 +1,6 @@
 package com.audmist.ui
 
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import com.audmist.core.AudioBuffer
 import com.audmist.core.AudioSource
@@ -15,10 +14,6 @@ import com.audmist.core.WaveColumns
 import com.audmist.core.drawnHeight
 import kotlin.concurrent.thread
 
-private val PLAYED = Color.rgb(64, 140, 220)
-private val AHEAD = Color.rgb(96, 180, 255)
-private val BODY = Color.rgb(180, 222, 255) // the average loudness, as in Audacity
-private val CLIPPED = Color.rgb(255, 80, 80)
 
 /**
  * Paints the waveform, one lane per channel. Far out it draws from the summary;
@@ -58,7 +53,7 @@ internal class WaveformRenderer(private val density: Float, private val redraw: 
         val channels = source?.format?.channels ?: return
         val lane = (bottom - top) / channels
 
-        paint.color = Color.argb(60, 255, 255, 255)
+        paint.color = Palette.white(60)
         paint.strokeWidth = 1f
         for (c in 0 until channels) {
             val middle = top + lane * (c + 0.5f)
@@ -91,14 +86,14 @@ internal class WaveformRenderer(private val density: Float, private val redraw: 
             fun y(value: Float) = middle - drawnHeight(value, amplitude, decibels) * half
 
             val split = minOf(playedColumns, knownColumns)
-            paint.color = PLAYED
+            paint.color = Palette.WAVE_PLAYED
             bars(canvas, 0, split, x) { i -> y(data.max[i]) to y(data.min[i]) }
-            paint.color = AHEAD
+            paint.color = Palette.WAVE_AHEAD
             bars(canvas, split, knownColumns, x) { i -> y(data.max[i]) to y(data.min[i]) }
-            paint.color = BODY
+            paint.color = Palette.WAVE_LOUDNESS
             bars(canvas, 0, knownColumns, x) { i -> y(data.rms[i]) to y(-data.rms[i]) }
 
-            paint.color = CLIPPED
+            paint.color = Palette.CLIPPED
             for (i in 0 until knownColumns) {
                 if (data.isClipped(i)) canvas.drawLine(x + i + 0.5f, middle - half, x + i + 0.5f, middle + half, paint)
             }
@@ -129,12 +124,12 @@ internal class WaveformRenderer(private val density: Float, private val redraw: 
             val middle = top + lane * (c + 0.5f)
             val half = lane / 2 - density
             fun y(frame: Long) = middle - drawnHeight(samples.at(c, frame), amplitude, decibels) * half
-            paint.color = AHEAD
+            paint.color = Palette.WAVE_AHEAD
             for (frame in first until last - 1) {
                 canvas.drawLine(view.xOf(frame), y(frame), view.xOf(frame + 1), y(frame + 1), paint)
             }
             if (view.framesPerPixel <= 0.125) {
-                paint.color = BODY
+                paint.color = Palette.WAVE_LOUDNESS
                 for (frame in first until last) canvas.drawCircle(view.xOf(frame), y(frame), 2.5f * density, paint)
             }
         }

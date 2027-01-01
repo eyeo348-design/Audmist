@@ -1,5 +1,6 @@
 package com.audmist.app
 
+import com.audmist.ui.Palette
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -16,13 +17,6 @@ import java.util.Locale
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-private const val BAR_COLOR = 0xFF17191F.toInt()
-private const val DIVIDER_COLOR = 0x33FFFFFF
-private const val ACCENT_COLOR = 0xFFFFC400.toInt()
-private const val TRANSPORT_COLOR = 0xFF101218.toInt()
-private const val REMOVES_COLOR = 0xFFFF8A80.toInt()
-private const val SELECTING_COLOR = 0xFF16294A.toInt()
-private const val SIGN_COLOR = 0xFFE8E8E8.toInt()
 
 /** A button of this layout: what it says and does. */
 class Tool(
@@ -55,8 +49,8 @@ class BarTool(
  */
 fun activeMark(density: Float) = GradientDrawable().apply {
     cornerRadius = 12 * density
-    setColor(0x40FFC400)
-    setStroke((1.5f * density).toInt(), 0xFFFFC400.toInt())
+    setColor(Palette.ACCENT_TINT)
+    setStroke((1.5f * density).toInt(), Palette.ACCENT)
 }
 
 /**
@@ -152,7 +146,7 @@ class EditorLayout(
     }
 
     private val toolbar = LinearLayout(context).apply {
-        setBackgroundColor(BAR_COLOR)
+        setBackgroundColor(Palette.SURFACE)
         gravity = Gravity.CENTER_VERTICAL
         addView(pinned, LinearLayout.LayoutParams(dp(64), WRAP))
         addView(divider())
@@ -220,7 +214,7 @@ class EditorLayout(
             addView(toolbar, LinearLayout.LayoutParams(MATCH, WRAP))
             // The transport is a bar of its own at the very foot, under the thumb
             addView(row().apply {
-                setBackgroundColor(TRANSPORT_COLOR)
+                setBackgroundColor(Palette.DEEP)
                 gravity = Gravity.CENTER_VERTICAL
                 // Room for the floating LOG button, and as much again: play stays in the middle
                 setPadding(dp(48), dp(4), dp(48), dp(4))
@@ -246,7 +240,7 @@ class EditorLayout(
                 addView(waveSlot, LinearLayout.LayoutParams(0, MATCH, 1f))
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    setBackgroundColor(BAR_COLOR)
+                    setBackgroundColor(Palette.SURFACE)
                     // They share the height of the wave, whatever it is
                     for (one in zoomButtons) {
                         one.minimumHeight = 0
@@ -256,7 +250,7 @@ class EditorLayout(
             }, LinearLayout.LayoutParams(MATCH, 0, 1f))
             // One bar under the wave: the transport stays, the tools scroll beside it
             addView(row().apply {
-                setBackgroundColor(BAR_COLOR)
+                setBackgroundColor(Palette.SURFACE)
                 gravity = Gravity.CENTER_VERTICAL
                 // The floating LOG button sits in this corner
                 setPadding(0, 0, dp(48), 0)
@@ -315,7 +309,7 @@ class EditorLayout(
         pinned.removeAllViews()
         onBar.clear()
         // In the colour of the playhead: it says which mode the bar is in
-        pinned.addView(barButton(set.pinned, ACCENT_COLOR))
+        pinned.addView(barButton(set.pinned, Palette.ACCENT))
         tools.removeAllViews()
         for ((index, group) in set.groups.withIndex()) {
             if (index > 0) tools.addView(divider())
@@ -323,7 +317,7 @@ class EditorLayout(
             for (tool in group) tools.addView(barButton(tool), LinearLayout.LayoutParams(WRAP, WRAP, 1f))
         }
         // Which set the bar holds is seen from across the room: blue is the selection's
-        toolbar.setBackgroundColor(if (hasSelection) SELECTING_COLOR else BAR_COLOR)
+        toolbar.setBackgroundColor(if (hasSelection) Palette.SELECTING else Palette.SURFACE)
         refreshTools()
         val place = scrolled[hasSelection] ?: 0
         scroll.post { scroll.scrollTo(place, 0) }
@@ -348,7 +342,7 @@ class EditorLayout(
         }
     }
 
-    private fun barButton(tool: BarTool, color: Int = if (tool.removes) REMOVES_COLOR else SIGN_COLOR) =
+    private fun barButton(tool: BarTool, color: Int = if (tool.removes) Palette.REMOVES else Palette.TEXT) =
         TextView(context).apply {
             text = tool.name
             textSize = 11f
@@ -371,7 +365,7 @@ class EditorLayout(
         }
 
     private fun divider() = View(context).apply {
-        setBackgroundColor(DIVIDER_COLOR)
+        setBackgroundColor(Palette.white(0x33))
         layoutParams = LinearLayout.LayoutParams(dp(1), dp(32)).apply {
             gravity = Gravity.CENTER_VERTICAL
             setMargins(dp(4), 0, dp(4), 0)
@@ -397,7 +391,7 @@ class EditorLayout(
         if (sign == null) {
             text = tool.label
         } else {
-            foreground = TransportIcon(sign, SIGN_COLOR, density)
+            foreground = TransportIcon(sign, Palette.TEXT, density)
             contentDescription = tool.label
             tooltipText = tool.label
             val ripple = TypedValue()
