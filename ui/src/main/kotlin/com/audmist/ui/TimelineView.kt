@@ -11,6 +11,9 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import com.audmist.core.Band
+import com.audmist.core.TimelineDisplay
+import com.audmist.core.displayAreas
 import com.audmist.core.AudioSource
 import com.audmist.core.FrameRange
 import com.audmist.core.Marker
@@ -161,6 +164,13 @@ class TimelineView(
         get() = waveform.peaks
         set(value) {
             waveform.peaks = value
+            invalidate()
+        }
+
+    /** The wave, the spectrogram or both; kept from one file to the next. */
+    var display = TimelineDisplay.WAVE
+        set(value) {
+            field = value
             invalidate()
         }
 
@@ -562,7 +572,12 @@ class TimelineView(
             canvas.drawRect(view.xOf(it.start), rulerHeight, view.xOf(it.end), tall, paint)
         }
 
-        waveform.draw(canvas, view, wide.toInt() + 1, rulerHeight, tall, scrubbed ?: playhead, total)
+        val areas = displayAreas(display, rulerHeight, tall)
+        areas.wave?.let {
+            waveform.draw(canvas, view, wide.toInt() + 1, it.top, it.bottom, scrubbed ?: playhead, total)
+        }
+        // The selection, the markers and the line are drawn after, across both
+        areas.spectrum?.let { drawSpectrumPlace(canvas, it, wide) }
         drawCuts(canvas, view, wide, tall)
         drawRuler(canvas, view, wide)
         drawSpan(canvas, view, wide, tall)
@@ -572,6 +587,18 @@ class TimelineView(
         drawPlayhead(canvas, view, tall)
         drawFingerTime(canvas, view, wide)
         canvas.restore()
+    }
+
+    /** The spectrogram's place. It is drawn here, on the wave's own axis of time. */
+    private fun drawSpectrumPlace(canvas: Canvas, area: Band, wide: Float) {
+        paint.color = Color.rgb(20, 14, 34)
+        canvas.drawRect(0f, area.top, wide, area.bottom, paint)
+        paint.color = Color.argb(70, 255, 255, 255)
+        paint.strokeWidth = density
+        canvas.drawLine(0f, area.top, wide, area.top, paint)
+        paint.color = Color.argb(150, 255, 255, 255)
+        val text = "الطيف (Spectrogram) — جاي في مهمته"
+        canvas.drawText(text, (wide - paint.measureText(text)) / 2, area.top + area.height / 2, paint)
     }
 
     private fun drawCuts(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {

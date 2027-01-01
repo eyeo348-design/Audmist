@@ -67,6 +67,7 @@ class EditorLayout(
     private val zoom: List<Tool>,
     fitSelection: Tool,
     height: Tool,
+    display: Tool,
     transport: List<Tool>,
     afterPlay: List<Tool>,
     private val plain: ToolSet,
@@ -120,8 +121,6 @@ class EditorLayout(
         heightButton.text = "↕ ×${"%.0f".format(Locale.US, times)}"
     }
 
-    private val zoomButtons = zoom.map { button(it) } + fitButton + heightButton
-
     private val toolbar = LinearLayout(context).apply {
         setBackgroundColor(BAR_COLOR)
         gravity = Gravity.CENTER_VERTICAL
@@ -129,6 +128,15 @@ class EditorLayout(
         addView(divider())
         addView(scroll, share(1f))
     }
+
+    private val displayButton = button(display)
+
+    /** The button says what is on the screen now. */
+    fun showDisplay(name: String) {
+        displayButton.text = name
+    }
+
+    private val zoomButtons = zoom.map { button(it) } + fitButton + heightButton + displayButton
 
     val view: View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL

@@ -39,6 +39,7 @@ import com.audmist.audio.PlaybackFocus
 import com.audmist.audio.contentDigest
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
+import com.audmist.core.TimelineDisplay
 import com.audmist.core.AppLog
 import com.audmist.core.AudioSource
 import com.audmist.core.ClickSource
@@ -97,6 +98,7 @@ private const val PICK_TO_INSERT = 3
 private const val ORIGINAL = "media/original"
 private const val GAIN_FROM = -30f
 private const val CLEAN_CUTS_KEY = "cuts_at_zero"
+private const val DISPLAY_KEY = "timeline_display"
 private const val METER_FLOOR_DB = -48f
 private const val DELAY_KEY = "extra_delay_ms"
 
@@ -155,8 +157,10 @@ class PlayTest(private val activity: Activity) {
         thread(name = "settings") {
             val saved = OutputKind.entries.associateWith { preferences.getInt(delayKey(it), 0) }
             val clean = preferences.getBoolean(CLEAN_CUTS_KEY, true)
+            val display = preferences.getString(DISPLAY_KEY, null)
             activity.runOnUiThread {
                 cleanCuts.isChecked = clean
+                showDisplay(TimelineDisplay.entries.firstOrNull { it.name == display } ?: TimelineDisplay.WAVE)
                 delays.putAll(saved)
                 showDelay()
             }
@@ -775,6 +779,7 @@ class PlayTest(private val activity: Activity) {
             ),
             fitSelection = Tool(if (upright) "⇔" else "⇔ المحدد") { timeline.zoomToSelection() },
             height = Tool("↕") { timeline.nextAmplitude() },
+            display = Tool("موجة") { nextDisplay() },
             transport = listOf(
                 Tool("⏮") { jumpToMarker(forward = false) },
                 Tool("−5") { controller?.skip(-5L * timebase.sampleRate) },
@@ -824,7 +829,31 @@ class PlayTest(private val activity: Activity) {
             editor.showHeight(it)
         }
         editor.showHeight(timeline.amplitude)
+        editor.showDisplay(displayName(timeline.display))
         return editor
+    }
+
+    private fun displayName(display: TimelineDisplay) = when (display) {
+        TimelineDisplay.WAVE -> "موجة"
+        TimelineDisplay.SPECTRUM -> "طيف"
+        TimelineDisplay.BOTH -> "اتنين"
+    }
+
+    private fun showDisplay(display: TimelineDisplay) {
+        timeline.display = display
+        portrait.showDisplay(displayName(display))
+        landscape.showDisplay(displayName(display))
+    }
+
+    /** Wave, both, spectrogram, and round again, as the views of a track in Audacity. */
+    private fun nextDisplay() {
+        val next = when (timeline.display) {
+            TimelineDisplay.WAVE -> TimelineDisplay.BOTH
+            TimelineDisplay.BOTH -> TimelineDisplay.SPECTRUM
+            TimelineDisplay.SPECTRUM -> TimelineDisplay.WAVE
+        }
+        showDisplay(next)
+        preferences.edit().putString(DISPLAY_KEY, next.name).apply()
     }
 
     private fun nameProject(name: CharSequence) {

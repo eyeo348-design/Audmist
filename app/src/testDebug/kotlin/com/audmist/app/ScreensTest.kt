@@ -79,6 +79,11 @@ class ScreensTest {
         // An edit: undo then says what it would undo
         click(activity, "إسكات")
         check(activity, "$phone editor after an edit")
+        // Wave, both, spectrogram: the button goes round and nothing else moves
+        for (name in listOf("موجة", "اتنين", "طيف")) {
+            click(activity, name)
+            check(activity, "$phone editor after '$name'")
+        }
         // Selecting and editing must not move the wave under the finger
         if (waves.distinct().size > 1) problems += "$phone: the wave changes height: $waves"
         controller.pause().stop().destroy()
