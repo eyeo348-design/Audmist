@@ -51,6 +51,7 @@ import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
 import com.audmist.core.DEFAULT_WAVE_SHARE
 import com.audmist.core.TimelineDisplay
+import com.audmist.core.typedRange
 import com.audmist.core.AppLog
 import com.audmist.core.AudioSource
 import com.audmist.core.ClickSource
@@ -303,7 +304,11 @@ class PlayTest(private val activity: Activity) {
         }
     }
 
-    private val selectionLabel = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
+    private val selectionLabel = TextView(activity).apply {
+        gravity = android.view.Gravity.CENTER
+        fontFeatureSettings = "tnum"
+        setOnClickListener { askForSelection() }
+    }
 
     /** Moves one edge of the selection to where the sound is now. */
     private fun mark(edge: (position: Long) -> Selection) {
@@ -529,13 +534,7 @@ class PlayTest(private val activity: Activity) {
         undoButton.text = if (compact) "↶" else document?.undoLabel?.let { "↶ تراجع: $it" } ?: "↶ تراجع"
         redoButton.text = if (compact) "↷" else document?.redoLabel?.let { "↷ إعادة: $it" } ?: "↷ إعادة"
 
-        selectionLabel.isSingleLine = compact
-        selectionLabel.textSize = if (compact) 12f else 14f
-        selectionLabel.text = selection?.let {
-            val ends = "${timebase.format(it.start)} ← ${timebase.format(it.end)}"
-            val length = timebase.format(it.length)
-            if (compact) "$ends ($length)" else "التحديد: $ends\nالمدة $length"
-        } ?: "مفيش تحديد"
+        writeSelection(compact)
 
         // Narrow in a bar, as wide as any button on the page
         val dp = activity.resources.displayMetrics.density
@@ -546,6 +545,71 @@ class PlayTest(private val activity: Activity) {
             val side = ((if (compact) 2 else 12) * dp).toInt()
             button.setPadding(side, button.paddingTop, side, button.paddingBottom)
         }
+    }
+
+    /**
+     * From where, to where and how long: one line upright, two on its side,
+     * shrinking to fit. A tap types them.
+     */
+    private fun writeSelection(compact: Boolean) {
+        val between = if (compact && !turned) "   " else "\n"
+        selectionLabel.maxLines = if (compact && !turned) 1 else 2
+        if (compact) {
+            selectionLabel.setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, TypedValue.COMPLEX_UNIT_SP)
+        } else {
+            selectionLabel.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE)
+            selectionLabel.textSize = 14f
+        }
+        val range = selection
+        // The blue of the selection on the wave
+        selectionLabel.setTextColor(if (range == null) Color.rgb(170, 170, 170) else Color.rgb(150, 200, 255))
+        selectionLabel.text = if (range == null) {
+            "مفيش تحديد — دوس تكتبه"
+        } else {
+            "من ${timebase.format(range.start)}  إلى ${timebase.format(range.end)}" +
+                "${between}المدة ${timebase.format(range.length)}"
+        }
+    }
+
+    /** The three boxes of Audacity: type any of them. */
+    private fun askForSelection() {
+        val current = controller ?: return
+        val had = selection
+        val old = had ?: FrameRange(current.state.position.coerceAtMost(total), total)
+        fun box(frames: Long) = EditText(activity).apply { setText(timebase.format(frames)) }
+        val from = box(old.start)
+        val to = box(old.end)
+        val length = box(old.length)
+        val before = listOf(from, to, length).map { it.text.toString() }
+        val fields = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 16, 48, 0)
+            for ((title, field) in listOf("من" to from, "إلى" to to, "أو المدة" to length)) {
+                addView(TextView(activity).apply { text = title })
+                addView(field)
+            }
+        }
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle("التحديد (دقيقة:ثانية.ملي)")
+            .setView(ScrollView(activity).apply { addView(fields) })
+            .setPositiveButton("تطبيق") { _, _ ->
+                // Only what was changed is read: the rest keeps its exact frame
+                val typed = listOf(from, to, length).mapIndexed { i, field ->
+                    field.text.toString().takeIf { it != before[i] }
+                }
+                val frames = typed.map { it?.let(timebase::parse) }
+                val range = typedRange(old, frames[0], frames[1], frames[2], total, timebase.sampleRate / 100L)
+                // Another file, or an unreadable box, changes nothing
+                if (controller == null || range == null || typed.indices.any { typed[it] != null && frames[it] == null }) {
+                    toast("التحديد ده مينفعش")
+                } else {
+                    selections.set(selections.current.copy(range = range))
+                    timeline.reveal(range.start)
+                }
+            }
+            .setNegativeButton("رجوع", null)
+        if (had != null) dialog.setNeutralButton("إلغاء التحديد") { _, _ -> selections.clear() }
+        dialog.show()
     }
 
     /** Each says what it would do, and sleeps when there is nothing. */

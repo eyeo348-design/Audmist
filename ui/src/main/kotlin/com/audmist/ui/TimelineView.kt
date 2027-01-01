@@ -643,6 +643,7 @@ class TimelineView(
         drawMarkers(canvas, view, wide, tall)
 
         drawEdges(canvas, view, tall)
+        drawSelectionLength(canvas, view, wide)
         if (display == TimelineDisplay.BOTH) areas.spectrum?.let { drawGrip(canvas, it.top) }
         drawPlayhead(canvas, view, tall)
         drawFingerTime(canvas, view, wide)
@@ -666,6 +667,24 @@ class TimelineView(
         val left = 8 * density - shift
         paint.color = Color.argb(220, 255, 255, 255)
         canvas.drawRoundRect(left, y - 4 * density, left + 40 * density, y + 4 * density, 4 * density, 4 * density, paint)
+    }
+
+    /** How long the selection is, written on it, as BandLab does on a region. */
+    private fun drawSelectionLength(canvas: Canvas, view: Viewport, wide: Float) {
+        // Under a working finger the time at its side says it already
+        val range = selection?.takeIf { !it.isEmpty && gesture == Gesture.NONE } ?: return
+        // The middle of the part in sight, and only where it fits
+        val from = maxOf(view.xOf(range.start), -shift)
+        val to = minOf(view.xOf(range.end), wide)
+        val text = timebase.format(range.length)
+        val half = paint.measureText(text) / 2 + 5 * density
+        if (to - from < 2 * half) return
+        val middle = (from + to) / 2
+        val top = rulerHeight + 20 * density
+        paint.color = Color.argb(220, 40, 90, 170)
+        canvas.drawRoundRect(middle - half, top, middle + half, top + 18 * density, 9 * density, 9 * density, paint)
+        paint.color = Color.WHITE
+        canvas.drawText(text, middle - half + 5 * density, top + 13 * density, paint)
     }
 
     private fun drawCuts(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {

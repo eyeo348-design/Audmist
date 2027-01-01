@@ -182,7 +182,7 @@ class EditorLayout(
 
             addView(row(View.LAYOUT_DIRECTION_RTL).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(selectionSlot, share(3f))
+                addView(selectionSlot, share(6f))
                 addView(preparingSlot, share(1f))
             })
             addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -262,7 +262,7 @@ class EditorLayout(
         // A height of its own: the text inside sizes itself to it
         borrow(time, timeSlot, dp(32))
         borrow(preparing, preparingSlot)
-        borrow(selectionLabel, selectionSlot)
+        borrow(selectionLabel, selectionSlot, dp(32))
         borrow(undo, undoSlot)
         borrow(redo, redoSlot)
         borrow(markers, markerSlot)
