@@ -147,7 +147,7 @@ class StatusStrip(context: Context) : LinearLayout(context) {
 }
 
 /** What went wrong. A new trouble takes the place of the old one. */
-enum class Problem { PLAYBACK, WAVE, INSERT, EDIT }
+enum class Problem { PLAYBACK, WAVE, INSERT, EDIT, ORIGINAL }
 
 /**
  * A failure said inside the editor, which stays open with its edits: what
@@ -196,9 +196,10 @@ class ProblemStrip(context: Context) : LinearLayout(context) {
     }
 
     /** [again] is null when trying once more cannot help. */
-    fun show(problem: Problem, message: String, again: (() -> Unit)? = null) {
+    fun show(problem: Problem, message: String, label: String = "حاول تاني", again: (() -> Unit)? = null) {
         shown = problem
         words.text = "⚠ $message"
+        retry.text = label
         retry.visibility = if (again == null) View.GONE else View.VISIBLE
         retry.setOnClickListener {
             clear()

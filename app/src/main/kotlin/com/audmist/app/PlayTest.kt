@@ -124,6 +124,7 @@ import kotlin.coroutines.cancellation.CancellationException
 
 private const val PICK_FOR_PLAY = 2
 private const val PICK_TO_INSERT = 3
+private const val PICK_TO_FIND = 4
 private const val ORIGINAL = "media/original"
 private const val GAIN_FROM = -30f
 private const val CLEAN_CUTS_KEY = "cuts_at_zero"
@@ -1306,6 +1307,8 @@ class PlayTest(private val activity: Activity) {
         visible = true
         // The line stopped moving while nobody could see it
         controller?.state?.let(::show)
+        // Back from elsewhere, where a file may have been moved or deleted
+        lookForOriginals()
     }
 
     /** Screen off or another app in front: the sound carries on. */
@@ -1373,6 +1376,7 @@ class PlayTest(private val activity: Activity) {
         added.values.forEach { it.first.close() }
         added.clear()
         digests.clear()
+        lost = null
         addedCount = 0
         preparing.clear()
         problem.clear()
@@ -1389,6 +1393,7 @@ class PlayTest(private val activity: Activity) {
         val uri = data?.data ?: return
         if (resultCode != Activity.RESULT_OK) return
         if (requestCode == PICK_TO_INSERT) insertFile(uri)
+        if (requestCode == PICK_TO_FIND) relink(uri)
         if (requestCode != PICK_FOR_PLAY) return
         close()
         checkingSync = false
@@ -2152,6 +2157,69 @@ class PlayTest(private val activity: Activity) {
             activity.runOnUiThread {
                 // The first one stays: it is from before any edit
                 if (opening === owner && !owner.cancelled) digests.getOrPut(uri) { Digest(name, value) }
+            }
+        }
+    }
+
+    /* An original that is gone: the work goes on, and the user is told */
+
+    /** The remembered file that can no longer be opened. */
+    private var lost: Uri? = null
+
+    /** Only opens each file, which is quick; what is in it is another question. */
+    private fun lookForOriginals() {
+        val owner = opening ?: return
+        val files = digests.keys.toList()
+        if (files.isEmpty()) return
+        thread(name = "originals") {
+            val gone = files.firstOrNull { uri ->
+                outcomeOf { activity.contentResolver.openFileDescriptor(uri, "r")?.close() ?: error("Cannot open") } is Outcome.Failure
+            }
+            activity.runOnUiThread {
+                if (opening !== owner || owner.cancelled) return@runOnUiThread
+                if (gone == null) {
+                    lost = null
+                    problem.solved(Problem.ORIGINAL)
+                } else {
+                    tellLost(gone)
+                }
+            }
+        }
+    }
+
+    private fun tellLost(uri: Uri) {
+        val name = digests[uri]?.name ?: return
+        lost = uri
+        AppLog.i("Original", "$name: cannot be opened any more")
+        problem.show(
+            Problem.ORIGINAL,
+            "$name مش موجود (اتمسح أو اتنقل؟). تقدر تكمّل دلوقتي من اللي اتقرا، بس متمسحش حاجة تانية",
+            label = "دوّر عليه",
+        ) { pickAudio(PICK_TO_FIND) }
+    }
+
+    /** Takes [uri] for the lost file only when it holds the very same bytes. */
+    private fun relink(uri: Uri) {
+        val owner = opening ?: return
+        val missing = lost ?: return
+        val wanted = digests[missing] ?: return
+        preparing.busy("بيتأكد إنه نفس الملف…", null)
+        thread(name = "relink") {
+            val found = digestOf(uri) { owner.cancelled }
+            activity.runOnUiThread {
+                if (opening !== owner || owner.cancelled) return@runOnUiThread
+                preparing.clear()
+                if (found == wanted.value) {
+                    digests.remove(missing)
+                    digests[uri] = wanted
+                    lost = null
+                    toast("لقيناه: ${wanted.name}")
+                    lookForOriginals()
+                } else {
+                    problem.show(Problem.ORIGINAL, "ده ملف تاني، مش ${wanted.name}", label = "دوّر تاني") {
+                        pickAudio(PICK_TO_FIND)
+                    }
+                }
             }
         }
     }

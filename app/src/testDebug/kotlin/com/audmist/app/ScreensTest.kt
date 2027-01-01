@@ -98,6 +98,10 @@ class ScreensTest {
         idle()
         check(activity, "$phone editor with a problem")
         problem.clear()
+        problem.show(Problem.ORIGINAL, "الملف الأصلي مش موجود (اتمسح أو اتنقل؟). تقدر تكمّل دلوقتي من اللي اتقرا، بس متمسحش حاجة تانية", "دوّر عليه") {}
+        idle()
+        check(activity, "$phone editor with the original gone")
+        problem.clear()
         idle()
         click(activity, "جاهز")
         val presets = ShadowAlertDialog.getLatestAlertDialog()
