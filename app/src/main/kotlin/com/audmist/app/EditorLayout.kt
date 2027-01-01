@@ -1,10 +1,7 @@
 package com.audmist.app
 
 import android.content.Context
-import android.text.SpannableString
-import android.text.Spanned
 import android.text.TextUtils
-import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -22,6 +19,7 @@ private const val BAR_COLOR = 0xFF17191F.toInt()
 private const val DIVIDER_COLOR = 0x33FFFFFF
 private const val ACCENT_COLOR = 0xFFFFC400.toInt()
 private const val TRANSPORT_COLOR = 0xFF101218.toInt()
+private const val REMOVES_COLOR = 0xFFFF8A80.toInt()
 private const val SIGN_COLOR = 0xFFE8E8E8.toInt()
 
 /** A button of this layout: what it says and does. */
@@ -36,7 +34,16 @@ class Tool(
 )
 
 /** A tool of the bottom bar: a sign over its name, and what a long press explains. */
-class BarTool(val icon: String, val name: String, val hint: String, val action: () -> Unit)
+class BarTool(
+    val sign: TransportIcon.Sign,
+    val name: String,
+    val hint: String,
+    /** Faint while it has nothing to work with; a tap still says why. */
+    val ready: () -> Boolean = { true },
+    /** What takes sound away is marked. */
+    val removes: Boolean = false,
+    val action: () -> Unit,
+)
 
 /**
  * What the bottom bar offers at one moment: [pinned] never scrolls away, the
@@ -292,35 +299,48 @@ class EditorLayout(
         toolsFor = hasSelection
         val set = if (hasSelection) selecting else plain
         pinned.removeAllViews()
+        onBar.clear()
         // In the colour of the playhead: it says which mode the bar is in
-        pinned.addView(barButton(set.pinned).apply { setTextColor(ACCENT_COLOR) })
+        pinned.addView(barButton(set.pinned, ACCENT_COLOR))
         tools.removeAllViews()
         for ((index, group) in set.groups.withIndex()) {
             if (index > 0) tools.addView(divider())
             // They share the width when it is enough, and scroll when it is not
             for (tool in group) tools.addView(barButton(tool), LinearLayout.LayoutParams(WRAP, WRAP, 1f))
         }
+        refreshTools()
         val place = scrolled[hasSelection] ?: 0
         scroll.post { scroll.scrollTo(place, 0) }
     }
 
-    private fun barButton(tool: BarTool) = TextView(context).apply {
-        text = SpannableString("${tool.icon}\n${tool.name}").apply {
-            setSpan(RelativeSizeSpan(1.5f), 0, tool.icon.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        textSize = 11f
-        gravity = Gravity.CENTER
-        minWidth = dp(56)
-        minHeight = dp(52)
-        setPadding(dp(6), dp(2), dp(6), dp(2))
-        val ripple = TypedValue()
-        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
-        setBackgroundResource(ripple.resourceId)
-        isClickable = true
-        isFocusable = true
-        tooltipText = tool.hint
-        setOnClickListener { tool.action() }
+    private val onBar = ArrayList<Pair<BarTool, View>>()
+
+    /** For what became possible, or stopped being, without the bar changing. */
+    fun refreshTools() {
+        for ((tool, view) in onBar) view.alpha = if (tool.ready()) 1f else 0.4f
     }
+
+    private fun barButton(tool: BarTool, color: Int = if (tool.removes) REMOVES_COLOR else SIGN_COLOR) =
+        TextView(context).apply {
+            text = tool.name
+            textSize = 11f
+            setTextColor(color)
+            maxLines = 1
+            gravity = Gravity.CENTER
+            setCompoundDrawablesWithIntrinsicBounds(null, TransportIcon(tool.sign, color, density), null, null)
+            compoundDrawablePadding = dp(2)
+            minWidth = dp(56)
+            minHeight = dp(52)
+            setPadding(dp(6), dp(4), dp(6), dp(2))
+            val ripple = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+            setBackgroundResource(ripple.resourceId)
+            isClickable = true
+            isFocusable = true
+            tooltipText = tool.hint
+            setOnClickListener { tool.action() }
+            onBar += tool to this
+        }
 
     private fun divider() = View(context).apply {
         setBackgroundColor(DIVIDER_COLOR)

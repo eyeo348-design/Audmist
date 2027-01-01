@@ -536,6 +536,8 @@ class PlayTest(private val activity: Activity) {
 
         writeSelection(compact)
 
+        shown?.refreshTools()
+
         // Narrow in a bar, as wide as any button on the page
         val dp = activity.resources.displayMetrics.density
         for (button in listOf(playButton, loopButton, undoButton, redoButton)) {
@@ -873,9 +875,14 @@ class PlayTest(private val activity: Activity) {
     private val portrait by lazy { editor(upright = true) }
 
     private fun editor(upright: Boolean): EditorLayout {
-        val paste = BarTool("📋", "لصق", "يلصق آخر جزء اتنسخ") { paste() }
-        val fadeIn = BarTool("◢", "Fade In", "الصوت يعلى بالتدريج") { fadeSelection(isIn = true) }
-        val fadeOut = BarTool("◣", "Fade Out", "الصوت يوطى بالتدريج") { fadeSelection(isIn = false) }
+        val sign = TransportIcon.Sign.entries.associateBy { it.name }
+        fun tool(
+            name: String, icon: String, hint: String, ready: () -> Boolean = { true }, removes: Boolean = false,
+            action: () -> Unit,
+        ) = BarTool(sign.getValue(icon), name, hint, ready, removes, action)
+        val paste = tool("لصق", "PASTE", "يلصق آخر جزء اتنسخ أو اتقص", ready = { clipboard != null }) { paste() }
+        val fadeIn = tool("Fade In", "FADE_IN", "الصوت يعلى بالتدريج") { fadeSelection(isIn = true) }
+        val fadeOut = tool("Fade Out", "FADE_OUT", "الصوت يوطى بالتدريج") { fadeSelection(isIn = false) }
         val editor = EditorLayout(
             activity, upright, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
             playButton, loopButton, seek,
@@ -900,35 +907,38 @@ class PlayTest(private val activity: Activity) {
                 Tool("تقديم 5 ثواني", TransportIcon.Sign.FORWARD_FIVE) { controller?.skip(5L * timebase.sampleRate) },
                 Tool("العلامة التالية", TransportIcon.Sign.NEXT, hold = { controller?.seek(total) }) { jumpToMarker(forward = true) },
             ),
+            // The most used first: they are what shows before any scrolling
             plain = ToolSet(
-                pinned = BarTool("⛶", "تحديد الكل", "يحدد الملف كله") {
+                pinned = tool("تحديد الكل", "SELECT_ALL", "يحدد الملف كله") {
                     if (controller != null) selections.set(selections.current.all(total))
                 },
                 groups = listOf(
-                    listOf(paste),
                     listOf(
-                        BarTool("🎵", "إضافة ملف", "يدخل ملف صوت عند المؤشر") { chooseInsert() },
-                        BarTool("🔈", "إضافة سكوت", "يدخل ثانية سكوت عند المؤشر") { insertSilence() },
+                        paste,
+                        tool("قص البداية", "TRIM_START", "يشيل كل اللي قبل المؤشر", removes = true) { trim(start = true) },
+                        tool("قص النهاية", "TRIM_END", "يشيل كل اللي بعد المؤشر", removes = true) { trim(start = false) },
                     ),
                     listOf(
-                        BarTool("⇤", "قص البداية", "يشيل كل اللي قبل المؤشر") { trim(start = true) },
-                        BarTool("⇥", "قص النهاية", "يشيل كل اللي بعد المؤشر") { trim(start = false) },
+                        tool("إضافة ملف", "ADD_FILE", "يدخل ملف صوت عند المؤشر") { chooseInsert() },
+                        tool("إضافة سكوت", "ADD_SILENCE", "يدخل ثانية سكوت عند المؤشر") { insertSilence() },
                     ),
                     listOf(fadeIn, fadeOut),
-                    listOf(BarTool("📑", "العلامات", "قائمة العلامات") { showMarkers() }),
+                    listOf(tool("العلامات", "MARKERS", "قائمة العلامات") { showMarkers() }),
                 ),
             ),
             selecting = ToolSet(
-                pinned = BarTool("✕", "إلغاء", "يلغي التحديد") { selections.clear() },
+                pinned = tool("إلغاء", "CLOSE", "يلغي التحديد") { selections.clear() },
                 groups = listOf(
                     listOf(
-                        BarTool("✂", "Crop", "يسيب المحدد بس") { crop() },
-                        BarTool("🗑", "حذف", "يمسح المحدد") { deleteSelection() },
+                        tool("قص", "CUT", "ينسخ المحدد ويشيله", removes = true) { cutSelection() },
+                        tool("نسخ", "COPY", "ينسخ المحدد") { copySelection() },
+                        paste,
+                        tool("حذف", "DELETE", "يمسح المحدد", removes = true) { deleteSelection() },
                     ),
-                    listOf(BarTool("⧉", "نسخ", "ينسخ المحدد") { copySelection() }, paste),
                     listOf(
-                        BarTool("🔇", "إسكات", "يخلي المحدد سكوت") { silenceSelection() },
-                        BarTool("🔊", "Gain", "يعلي أو يوطي المحدد") { askForGain() },
+                        tool("Crop", "CROP", "يسيب المحدد بس", removes = true) { crop() },
+                        tool("إسكات", "SILENCE", "يخلي المحدد سكوت") { silenceSelection() },
+                        tool("Gain", "GAIN", "يعلي أو يوطي المحدد") { askForGain() },
                     ),
                     listOf(fadeIn, fadeOut),
                 ),
@@ -1507,6 +1517,26 @@ class PlayTest(private val activity: Activity) {
         val changed = change("حذف", range) { delete(range, tracks.map { it.id }.toSet(), ripple = true) }
         // A second before the join, so that play lets it be heard at once
         if (changed) controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
+    }
+
+    /** Copy and delete in one: the first tool of any editor. */
+    private fun cutSelection() {
+        val range = cutRange()
+        if (range == null) {
+            toast("حدد الجزء اللي عايز تقصه الأول")
+            return
+        }
+        if (range.start <= 0 && range.end >= total) {
+            toast("ده الملف كله، سيب منه حاجة")
+            return
+        }
+        val project = (document() ?: return).state
+        val copied = project.copyOf(project.tracks[0].id, range)
+        if (!change("قص", range) { delete(range, tracks.map { it.id }.toSet(), ripple = true) }) return
+        clipboard = copied
+        pasted = null
+        labelControls()
+        controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
     }
 
     /** Mutes the selection where it is; it stays selected to be heard or undone. */
