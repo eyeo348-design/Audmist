@@ -81,7 +81,7 @@ class ScreensTest {
         // An edit: undo then says what it would undo
         click(activity, "إسكات")
         check(activity, "$phone editor after an edit")
-        click(activity, "⋮")
+        click(activity, "المزيد")
         val sheet = ShadowAlertDialog.getLatestAlertDialog()
         if (sheet == null || !sheet.isShowing) {
             problems += "$phone: the sheet of tools does not open"

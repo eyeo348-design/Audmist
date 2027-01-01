@@ -990,16 +990,16 @@ class PlayTest(private val activity: Activity) {
         val editor = EditorLayout(
             activity, upright, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
             playButton, loopButton, seek,
-            back = Tool("→") { back() },
-            export = Tool(if (upright) "⤴" else "⤴ تصدير") { toast("التصدير لسه متعملش، جاي في مهمته") },
-            more = Tool("⋮") { showSecondaryTools() },
+            back = Tool("رجوع", TransportIcon.Sign.BACK) { back() },
+            export = Tool("تصدير", TransportIcon.Sign.EXPORT) { toast("التصدير لسه متعملش، جاي في مهمته") },
+            more = Tool("المزيد", TransportIcon.Sign.MORE) { showSecondaryTools() },
             flag = Tool("علامة جديدة", TransportIcon.Sign.FLAG, hold = { showMarkers() }) { addMarker() },
             zoom = listOf(
-                Tool("+") { timeline.zoom(2f) },
-                Tool("−") { timeline.zoom(0.5f) },
-                Tool("الكل") { timeline.showAll() },
+                Tool("تكبير", TransportIcon.Sign.ZOOM_IN, low = true) { timeline.zoom(2f) },
+                Tool("تصغير", TransportIcon.Sign.ZOOM_OUT, low = true) { timeline.zoom(0.5f) },
+                Tool("الملف كله", TransportIcon.Sign.ZOOM_ALL, low = true) { timeline.showAll() },
             ),
-            fitSelection = Tool(if (upright) "⇔" else "⇔ المحدد") { timeline.zoomToSelection() },
+            fitSelection = Tool("ملاءمة التحديد", TransportIcon.Sign.ZOOM_SELECTION, low = true) { timeline.zoomToSelection() },
             height = Tool("↕") { timeline.nextAmplitude() },
             display = Tool("موجة") { chooseDisplay() },
             transport = listOf(

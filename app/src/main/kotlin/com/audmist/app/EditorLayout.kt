@@ -22,8 +22,10 @@ private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 /** A button of this layout: what it says and does. */
 class Tool(
     val label: String,
-    /** A button of the transport shows this instead of its label. */
+    /** Shown instead of the label, which stays as its name. */
     val sign: TransportIcon.Sign? = null,
+    /** In the row of the zoom, which leaves the height to the wave. */
+    val low: Boolean = false,
     /** What a long press does, when it does something. */
     val hold: (() -> Unit)? = null,
     /** Last, so that a plain tool is its label and what it does. */
@@ -412,7 +414,7 @@ class EditorLayout(
         minWidth = 0
         minimumWidth = 0
         minHeight = 0
-        minimumHeight = dp(if (tool.sign == null) 40 else 48)
+        minimumHeight = dp(if (tool.sign == null || tool.low) 40 else 48)
         setPadding(dp(4), 0, dp(4), 0)
         setOnClickListener { tool.action() }
     }
