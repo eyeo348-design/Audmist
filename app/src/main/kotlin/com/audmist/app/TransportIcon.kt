@@ -205,9 +205,12 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
 
     private fun speaker(canvas: Canvas) {
         paint.style = Paint.Style.FILL
-        canvas.drawRect(3f, 9f, 7f, 15f, paint)
-        triangle(canvas, 6f, 9f, 12f, 4f, 12f, 20f)
-        triangle(canvas, 6f, 9f, 12f, 20f, 6f, 15f)
+        // One shape: pieces side by side leave a seam when small
+        path.reset()
+        path.moveTo(3f, 9f)
+        for ((x, y) in listOf(7f to 9f, 12f to 4f, 12f to 20f, 7f to 15f, 3f to 15f)) path.lineTo(x, y)
+        path.close()
+        canvas.drawPath(path, paint)
     }
 
     /** An open circle with an arrow head, the way it turns, around the number. */

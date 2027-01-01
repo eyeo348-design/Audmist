@@ -134,7 +134,9 @@ class ScreensTest {
 
     private fun click(activity: Activity, label: String) {
         val button = everything(activity.window.decorView)
-            .filterIsInstance<TextView>().firstOrNull { it.isClickable && it.text.toString().endsWith(label) }
+            .filterIsInstance<TextView>().firstOrNull { it.isClickable &&
+                // A button that shows a sign carries its name for the reader of the screen
+                it.text.toString().ifEmpty { it.contentDescription?.toString().orEmpty() }.endsWith(label) }
         if (button == null) {
             problems += "no button '$label'"
             return
