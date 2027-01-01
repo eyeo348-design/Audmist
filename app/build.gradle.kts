@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -65,7 +67,7 @@ android {
         unitTests.all {
             it.testLogging.showStandardStreams = true
             // A test that hangs fails with its name instead of holding the build
-            it.timeout.set(java.time.Duration.ofMinutes(8))
+            it.timeout.set(Duration.ofMinutes(8))
         }
     }
 
