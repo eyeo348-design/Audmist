@@ -4,6 +4,9 @@ import com.audmist.ui.Type
 import com.audmist.ui.Palette
 import android.app.Activity
 import android.app.AlertDialog
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -12,7 +15,13 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /** A tool of the sheet. One that [stays] can be tapped again and again. */
-class SheetTool(val name: String, val stays: Boolean = false, val action: () -> Unit)
+class SheetTool(
+    val name: String,
+    val stays: Boolean = false,
+    /** A second, smaller line that says what it does. */
+    val detail: String? = null,
+    val action: () -> Unit,
+)
 
 class SheetSection(val title: String, val tools: List<SheetTool>)
 
@@ -41,7 +50,11 @@ fun showToolSheet(activity: Activity, sections: List<SheetSection>, columns: Int
             list.addView(LinearLayout(activity).apply {
                 for (tool in row) {
                     addView(Button(activity).apply {
-                        text = tool.name
+                        text = if (tool.detail == null) tool.name else SpannableString("${tool.name}\n${tool.detail}").apply {
+                            val from = tool.name.length + 1
+                            setSpan(RelativeSizeSpan(Type.CAPTION / Type.BODY), from, length, 0)
+                            setSpan(ForegroundColorSpan(Palette.TEXT_DIM), from, length, 0)
+                        }
                         isAllCaps = false
                         textSize = Type.BODY
                         setOnClickListener {

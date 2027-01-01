@@ -50,6 +50,11 @@ import com.audmist.audio.PlaybackFocus
 import com.audmist.audio.contentDigest
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
+import com.audmist.core.presetRange
+import com.audmist.core.presetGain
+import com.audmist.core.applyPreset
+import com.audmist.core.PresetGroup
+import com.audmist.core.Preset
 import com.audmist.core.DEFAULT_WAVE_SHARE
 import com.audmist.core.AppGesture
 import com.audmist.core.GesturePlace
@@ -987,6 +992,7 @@ class PlayTest(private val activity: Activity) {
             "سحب للتحديد", "DRAG_SELECT", "السحب على الموجة يحدد. للتنقل: المسطرة أو إصبعين",
             active = { timeline.dragSelects },
         ) { toggleDragSelects() }
+        val presets = tool("جاهز", "PRESETS", "اختصارات جاهزة: مستوى الصوت، البداية والنهاية، نغمة") { showPresets() }
         val editor = EditorLayout(
             activity, upright, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
             playButton, loopButton, seek,
@@ -1017,6 +1023,7 @@ class PlayTest(private val activity: Activity) {
                 },
                 groups = listOf(
                     listOf(
+                        presets,
                         dragSelect,
                         paste,
                         tool("قص البداية", "TRIM_START", "يشيل كل اللي قبل المؤشر", removes = true) { trim(start = true) },
@@ -1042,6 +1049,7 @@ class PlayTest(private val activity: Activity) {
                         tool("Crop", "CROP", "يسيب المحدد بس", removes = true) { crop() },
                         tool("إسكات", "SILENCE", "يخلي المحدد سكوت") { silenceSelection() },
                         tool("Gain", "GAIN", "يعلي أو يوطي المحدد") { askForGain() },
+                        presets,
                     ),
                     listOf(fadeIn, fadeOut),
                     // Last here: the edits of the selection come first
@@ -1813,6 +1821,65 @@ class PlayTest(private val activity: Activity) {
         }
     }
 
+    /** The loudest of [range] in dB; null for silence, which has no peak to speak of. */
+    private fun peakDecibels(range: FrameRange): Float? {
+        val peaks = timeline.peaks ?: return null
+        var loudest = 0f
+        for (channel in 0 until peaks.channels) {
+            val column = peaks.columns(channel, range.start, range.end, 1)
+            loudest = maxOf(loudest, column.max[0], -column.min[0])
+        }
+        return if (loudest > 0f) Samples.toDecibels(loudest) else null
+    }
+
+    /* Ready shortcuts */
+
+    private fun showPresets() {
+        if (document() == null) return
+        val chosen = selection
+        val target = if (chosen == null) "على الملف كله" else "على المحدد (${timebase.format(chosen.length)})"
+        val sections = PresetGroup.entries.map { group ->
+            // The pieces say themselves where they start
+            val title = if (group == PresetGroup.CLIPS) group.title else "${group.title} · $target"
+            SheetSection(title, Preset.entries.filter { it.group == group }.map { preset ->
+                SheetTool(preset.title, detail = preset.detail) { usePreset(preset) }
+            })
+        }
+        val wide = activity.resources.configuration.screenWidthDp >= 600
+        showToolSheet(activity, sections, columns = if (wide) 4 else 2)
+    }
+
+    /** One step of undo, whatever the preset is made of. */
+    private fun usePreset(preset: Preset) {
+        val current = controller ?: return
+        if (document() == null) return
+        val chosen = selection
+        val spot = playhead?.frameAt(System.nanoTime()) ?: current.state.position
+        var range = presetRange(preset, chosen, spot, total, timebase.sampleRate)
+        val source = loadedSource?.takeIf { cleanCuts.isChecked && decodingOver }
+        if (source != null && range.length < total) {
+            range = source.cleanRange(range, source.format.sampleRate / 100)
+        }
+        val peak = if (preset.group == PresetGroup.LEVEL) peakDecibels(range) else null
+        if (preset.group == PresetGroup.LEVEL) {
+            if (peak == null) return toast("ده سكوت، مفيش صوت يتغير")
+            if (presetGain(preset, peak) == 0f) return toast("الصوت أصلًا على أعلى حد من غير تشويه")
+        }
+        val rate = timebase.sampleRate
+        val done = change("جاهز: ${preset.title}", range) {
+            applyPreset(preset, range, tracks.map { it.id }.toSet(), peak, rate)
+        }
+        if (!done) return
+        if (preset.seconds > 0) {
+            // What is left is the piece itself
+            selections.clear()
+            controller?.seek(0)
+        } else {
+            if (chosen != null) selections.set(selections.current.copy(range = range))
+            controller?.seek((range.start - timebase.sampleRate).coerceAtLeast(0))
+        }
+    }
+
     /** Louder or quieter, showing how high the peak will reach before doing it. */
     private fun askForGain() {
         val range = cutRange()
@@ -1821,14 +1888,8 @@ class PlayTest(private val activity: Activity) {
             return
         }
         val document = document() ?: return
-        val peaks = timeline.peaks ?: return
-        var loudest = 0f
-        for (channel in 0 until peaks.channels) {
-            val column = peaks.columns(channel, range.start, range.end, 1)
-            loudest = maxOf(loudest, column.max[0], -column.min[0])
-        }
-        // Silence has no peak to speak of
-        val peak = if (loudest > 0f) Samples.toDecibels(loudest) else null
+        if (timeline.peaks == null) return
+        val peak = peakDecibels(range)
 
         val label = TextView(activity).apply { gravity = android.view.Gravity.CENTER }
         // Half a decibel a step, from -30 to the most a clip takes

@@ -90,6 +90,15 @@ class ScreensTest {
             sheet.dismiss()
             idle()
         }
+        click(activity, "جاهز")
+        val presets = ShadowAlertDialog.getLatestAlertDialog()
+        if (presets == null || !presets.isShowing) {
+            problems += "$phone: the presets do not open"
+        } else {
+            check(activity, "$phone presets", presets.window!!.decorView)
+            presets.dismiss()
+            idle()
+        }
         // Wave, both, spectrogram: the button goes round and nothing else moves
         var name = "موجة"
         for ((item, next) in listOf(2 to "اتنين", 1 to "طيف", 0 to "موجة")) {

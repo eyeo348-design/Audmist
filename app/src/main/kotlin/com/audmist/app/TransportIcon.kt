@@ -21,7 +21,7 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
         PLAY, PAUSE, PREVIOUS, NEXT, BACK_FIVE, FORWARD_FIVE, LOOP, FLAG,
         SELECT_ALL, CLOSE, CUT, COPY, PASTE, DELETE, CROP, SILENCE, GAIN, FADE_IN, FADE_OUT,
         ADD_FILE, ADD_SILENCE, TRIM_START, TRIM_END, MARKERS, DRAG_SELECT,
-        BACK, EXPORT, MORE, ZOOM_IN, ZOOM_OUT, ZOOM_ALL, ZOOM_SELECTION,
+        BACK, EXPORT, MORE, ZOOM_IN, ZOOM_OUT, ZOOM_ALL, ZOOM_SELECTION, PRESETS,
     }
 
     override fun getIntrinsicWidth() = (24 * density).toInt()
@@ -171,6 +171,11 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
                 triangle(canvas, 5f, 12f, 10f, 8f, 10f, 16f)
                 triangle(canvas, 19f, 12f, 14f, 8f, 14f, 16f)
             }
+            // The sparkles of a ready-made job
+            Sign.PRESETS -> {
+                sparkle(canvas, 10f, 13f, 8.5f)
+                sparkle(canvas, 18.5f, 5.5f, 4.5f)
+            }
             // The chosen stretch pushed out to the sides
             Sign.ZOOM_SELECTION -> {
                 canvas.drawRect(9f, 5f, 15f, 19f, paint)
@@ -183,6 +188,17 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
 
     /** Straight strokes, four numbers each. */
     private fun lines(canvas: Canvas, vararg ends: Float) = canvas.drawLines(ends, paint)
+
+    /** A star of four points, [reach] from its middle. */
+    private fun sparkle(canvas: Canvas, x: Float, y: Float, reach: Float) {
+        path.reset()
+        path.moveTo(x, y - reach)
+        path.quadTo(x, y, x + reach, y)
+        path.quadTo(x, y, x, y + reach)
+        path.quadTo(x, y, x - reach, y)
+        path.quadTo(x, y, x, y - reach)
+        canvas.drawPath(path, paint)
+    }
 
     /** Four bars on one floor, of these heights. */
     private fun bars(canvas: Canvas, vararg heights: Float) {
