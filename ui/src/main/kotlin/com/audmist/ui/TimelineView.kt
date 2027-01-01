@@ -30,6 +30,8 @@ import com.audmist.core.minorTicks
 import com.audmist.core.edgeAt
 import com.audmist.core.edgeScroll
 import com.audmist.core.pinched
+import com.audmist.core.LimitFeel
+import com.audmist.core.stoppedBy
 import com.audmist.core.pinchesHeight
 import com.audmist.core.spreadFactor
 import com.audmist.core.heldTouch
@@ -62,6 +64,9 @@ import java.util.Locale
 
 /** The most the height of the wave is magnified. */
 private const val MOST_AMPLITUDE = 16f
+
+/** How long the reason for a zoom that stopped stays. */
+private const val TOLD_MILLIS = 900L
 
 /** What the fingers on the view are doing now; how it starts is in core's Gestures. */
 private enum class Gesture { NONE, TAP, PAN, SCRUB, SELECT, EDGE, ZOOM, DIVIDER }
@@ -199,8 +204,14 @@ class TimelineView(
 
     /** -1 or 1 while the zoom cannot go further out or in; 0 between. */
     private var limit = 0
-    /** One tick for each pinch: fingers trembling at a limit must not buzz. */
-    private var buzzed = false
+    private var feel = LimitFeel()
+
+    /** Says for a moment why a button or a double tap could zoom no further. */
+    private var told = false
+    private val hush = Runnable {
+        told = false
+        invalidate()
+    }
 
     /** Told when the magnification of the height changes. */
     var onAmplitude: (Float) -> Unit = {}
@@ -357,6 +368,8 @@ class TimelineView(
         if (width == 0) return false
         zoomChosen = true
         viewport = showing(range, total, width.toFloat())
+        // A stretch too short to fill the screen
+        tellIfStopped(2f)
         invalidate()
         return true
     }
@@ -383,6 +396,7 @@ class TimelineView(
         zoomChosen = true
         val wide = width.toFloat()
         viewport = view.zoomedAt(x, factor, zoomLimits(total, wide)).within(total, wide)
+        tellIfStopped(factor)
         invalidate()
     }
 
@@ -549,8 +563,10 @@ class TimelineView(
                     upright = pinchesHeight(event.getX(1) - event.getX(0), event.getY(1) - event.getY(0))
                     holdFingers(event, 0, 1)
                     // Already at a limit is not news
+                    removeCallbacks(hush)
+                    told = false
                     limit = zoomLimit(view)
-                    buzzed = false
+                    feel = LimitFeel(limit)
                 }
             }
 
@@ -679,13 +695,27 @@ class TimelineView(
         } else {
             view.pinched(oldMiddle, middleX, factor, total, width.toFloat())
         }
-        if (upright) magnify(waveform.amplitude * spreadFactor(oldY, spreadY, least))
-        val now = zoomLimit(viewport ?: view)
-        if (now != 0 && now != limit && !buzzed) {
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            buzzed = true
-        }
-        limit = now
+        val tall = if (upright) spreadFactor(oldY, spreadY, least) else 1f
+        if (upright) magnify(waveform.amplitude * tall)
+        limit = zoomLimit(viewport ?: view)
+        if (feel.moved(limit, if (upright) tall else factor)) tick()
+    }
+
+    private fun tick() {
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
+
+    /** After a zoom by a button or a double tap: felt and said if it hit an end. */
+    private fun tellIfStopped(factor: Float) {
+        removeCallbacks(hush)
+        told = false
+        // Whatever the last pinch was about, these zoom the time
+        upright = false
+        limit = zoomLimit(viewport ?: return)
+        if (!stoppedBy(factor, limit)) return
+        told = true
+        tick()
+        postDelayed(hush, TOLD_MILLIS)
     }
 
     private fun zoomLimit(view: Viewport): Int {
@@ -704,7 +734,7 @@ class TimelineView(
 
     /** What the two fingers are changing, in the middle where neither covers it. */
     private fun drawPinch(canvas: Canvas, view: Viewport) {
-        if (gesture != Gesture.ZOOM) return
+        if (gesture != Gesture.ZOOM && !told) return
         val text = if (upright) {
             when (limit) {
                 1 -> "↕ أقصى ارتفاع"

@@ -44,4 +44,35 @@ class PinchTest {
         assertTrue(pinchesHeight(200f, -310f))
         assertTrue(pinchesHeight(0f, 300f))
     }
+
+    @Test
+    fun reachingALimitIsFeltOnce() {
+        val feel = LimitFeel()
+        assertFalse(feel.moved(0, 1.2f))
+        assertTrue(feel.moved(1, 1.2f))
+        assertFalse(feel.moved(1, 1.5f))
+        assertFalse(feel.moved(0, 0.9f))
+        assertFalse(feel.moved(1, 1.2f))
+        // The other end has its own
+        assertTrue(feel.moved(-1, 0.5f))
+    }
+
+    @Test
+    fun pushingOnAtTheLimitItStartedOnIsFeltTooButNotATremble() {
+        val feel = LimitFeel(-1)
+        assertFalse(feel.moved(-1, 0.98f))
+        assertFalse(feel.moved(-1, 1.03f))
+        assertFalse(feel.moved(-1, 0.95f))
+        assertTrue(feel.moved(-1, 0.94f))
+        assertFalse(feel.moved(-1, 0.5f))
+    }
+
+    @Test
+    fun aButtonIsStoppedOnlyByTheEndItGoesTo() {
+        assertTrue(stoppedBy(2f, 1))
+        assertTrue(stoppedBy(0.5f, -1))
+        assertFalse(stoppedBy(2f, -1))
+        assertFalse(stoppedBy(0.5f, 1))
+        assertFalse(stoppedBy(2f, 0))
+    }
 }
