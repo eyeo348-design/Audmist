@@ -1,7 +1,6 @@
 package com.audmist.app
 
 import android.content.Context
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
@@ -161,7 +160,6 @@ class EditorLayout(
     }
 
     private val displayButton = button(display)
-    private var displayBackground: Drawable? = null
 
     /** Where the menu of views opens. */
     val displayAnchor: View get() = displayButton
@@ -170,8 +168,7 @@ class EditorLayout(
     fun showDisplay(name: String, changed: Boolean) {
         displayButton.text = "$name ▾"
         // Marked while it is not the usual wave
-        if (displayBackground == null) displayBackground = displayButton.background
-        displayButton.background = if (changed) activeMark(density) else displayBackground
+        mark(displayButton, changed)
     }
 
     private val zoomButtons = zoom.map { button(it) } + fitButton + heightButton + displayButton
@@ -332,16 +329,13 @@ class EditorLayout(
         scroll.post { scroll.scrollTo(place, 0) }
     }
 
-    /** The pill while [on], else what shows that a finger is down. */
+    /**
+     * The pill while [on]. Drawn over the button: a new background would bring
+     * its own padding, and a button that changes size moves the wave.
+     */
     private fun mark(view: View, on: Boolean) {
         view.isSelected = on
-        if (on) {
-            view.background = activeMark(density)
-        } else {
-            val ripple = TypedValue()
-            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
-            view.setBackgroundResource(ripple.resourceId)
-        }
+        view.foreground = if (on) activeMark(density) else null
     }
 
     private val onBar = ArrayList<Pair<BarTool, View>>()
@@ -366,7 +360,9 @@ class EditorLayout(
             minWidth = dp(56)
             minHeight = dp(52)
             setPadding(dp(6), dp(4), dp(6), dp(2))
-            mark(this, false)
+            val ripple = TypedValue()
+            context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+            setBackgroundResource(ripple.resourceId)
             isClickable = true
             isFocusable = true
             tooltipText = tool.hint
