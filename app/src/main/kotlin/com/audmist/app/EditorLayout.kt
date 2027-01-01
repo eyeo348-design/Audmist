@@ -259,7 +259,8 @@ class EditorLayout(
 
     fun attach() {
         if (returns.isNotEmpty()) return
-        borrow(time, timeSlot)
+        // A height of its own: the text inside sizes itself to it
+        borrow(time, timeSlot, dp(32))
         borrow(preparing, preparingSlot)
         borrow(selectionLabel, selectionSlot)
         borrow(undo, undoSlot)

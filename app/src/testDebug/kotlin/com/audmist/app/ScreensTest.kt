@@ -159,6 +159,7 @@ class ScreensTest {
                     at > 0 && !text[at - 1].isWhitespace()
                 }
                 if (broken) problems += "$screen: '$label' breaks inside a word"
+                if (view.maxLines == 1 && lines.lineCount > 1) problems += "$screen: '$label' needs more than its one line"
             }
             // What scrolls may reach past the screen
             if (generateSequence(view.parent) { it.parent }.any { it is ScrollView || it is HorizontalScrollView }) continue

@@ -70,6 +70,15 @@ class TimelineView(
     private var downX = 0f
     private var lastX = 0f
     private var scrubbed: Long? = null
+        set(value) {
+            field = value
+            if (value != null) onScrub(value)
+        }
+
+    /** Told where a dragging finger is, before the sound goes there. */
+    var onScrub: (Long) -> Unit = {}
+
+    val isScrubbing: Boolean get() = scrubbed != null
     private var edge = Edge.START
     /** An end of the selection under the finger, taken if it moves sideways. */
     private var grabbable: Edge? = null
@@ -718,10 +727,11 @@ class TimelineView(
         handle.lineTo(x, rulerHeight)
         handle.close()
         canvas.drawPath(handle, paint)
-        if (centred) drawHeadTime(canvas, x, tall)
+        // Upright the line moves, and may be off the screen
+        if (x >= -shift && x <= width - shift) drawHeadTime(canvas, x, tall)
     }
 
-    /** Centred, the time of the line is read at its foot. */
+    /** The time of the line is read at its foot, kept whole on the screen. */
     private fun drawHeadTime(canvas: Canvas, x: Float, tall: Float) {
         val text = timebase.format(scrubbed ?: playhead)
         val pad = 6 * density
@@ -729,9 +739,10 @@ class TimelineView(
         paint.textSize = 14 * density
         val half = paint.measureText(text) / 2 + pad
         paint.color = Color.rgb(255, 196, 0)
-        canvas.drawRoundRect(x - half, tall - 22 * density, x + half, tall - 2 * density, 4 * density, 4 * density, paint)
+        val left = (x - half).coerceIn(-shift, maxOf(-shift, width - shift - 2 * half))
+        canvas.drawRoundRect(left, tall - 22 * density, left + 2 * half, tall - 2 * density, 4 * density, 4 * density, paint)
         paint.color = Color.BLACK
-        canvas.drawText(text, x - half + pad, tall - 7 * density, paint)
+        canvas.drawText(text, left + pad, tall - 7 * density, paint)
         paint.textSize = size
     }
 
@@ -766,7 +777,7 @@ class TimelineView(
         val span = (view.framesPerPixel * wide).toLong().coerceAtMost(total)
         val text = if (span < timebase.sampleRate / 100) "$span smp" else timebase.format(span)
         paint.color = Color.argb(200, 255, 255, 255)
-        canvas.drawText("↔ $text", wide - paint.measureText("↔ $text") - 4 * density, tall - 4 * density, paint)
+        canvas.drawText("↔ $text", wide - paint.measureText("↔ $text") - 4 * density, rulerHeight + 14 * density, paint)
     }
 
     private fun drawRuler(canvas: Canvas, view: Viewport, wide: Float) {

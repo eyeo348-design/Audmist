@@ -1,5 +1,11 @@
 package com.audmist.app
 
+import android.text.style.StyleSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.ForegroundColorSpan
+import android.text.Spanned
+import android.text.SpannableStringBuilder
+import android.graphics.Typeface
 import android.util.TypedValue
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Color
@@ -167,6 +173,7 @@ class PlayTest(private val activity: Activity) {
             val share = preferences.getFloat(WAVE_SHARE_KEY, DEFAULT_WAVE_SHARE)
             activity.runOnUiThread {
                 cleanCuts.isChecked = clean
+                timeline.onScrub = { writeTime(it) }
                 timeline.bothShare = share
                 timeline.onBothShare = { preferences.edit().putFloat(WAVE_SHARE_KEY, it).apply() }
                 showDisplay(TimelineDisplay.entries.firstOrNull { it.name == display } ?: TimelineDisplay.WAVE)
@@ -243,6 +250,13 @@ class PlayTest(private val activity: Activity) {
     }
 
     private val time = TextView(activity).apply {
+        // Digits of one width: the readout does not tremble while it runs
+        fontFeatureSettings = "tnum"
+        setOnLongClickListener {
+            showRemaining = !showRemaining
+            showPosition()
+            true
+        }
         setPadding(24, 8, 24, 8)
         setOnClickListener { askForPosition() }
     }
@@ -251,7 +265,7 @@ class PlayTest(private val activity: Activity) {
         max = 10_000
         setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
-                if (fromUser) time.text = clock(total * value / bar.max)
+                if (fromUser) writeTime(total * value / bar.max)
             }
 
             override fun onStartTrackingTouch(bar: SeekBar) {
@@ -991,11 +1005,17 @@ class PlayTest(private val activity: Activity) {
 
     /** In an editor the time takes one small line; on the page its full form. */
     private fun fitTime(compact: Boolean) {
-        time.isSingleLine = compact
+        time.maxLines = if (compact) 1 else 2
         // It is tapped to jump to a position: tall enough for a finger
         time.minHeight = if (compact) (32 * activity.resources.displayMetrics.density).toInt() else 0
         time.gravity = android.view.Gravity.CENTER_VERTICAL
-        time.textSize = if (compact) 13f else 14f
+        // In a narrow bar it shrinks to fit, never cut
+        if (compact) {
+            time.setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, TypedValue.COMPLEX_UNIT_SP)
+        } else {
+            time.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE)
+            time.textSize = 14f
+        }
         time.textDirection = View.TEXT_DIRECTION_LTR
         if (compact) time.setPadding(0, 0, 0, 0) else time.setPadding(24, 8, 24, 8)
         labelControls()
@@ -1915,7 +1935,28 @@ class PlayTest(private val activity: Activity) {
 
     private fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
 
-    private fun clock(position: Long) = "${timebase.format(position)} / ${timebase.format(total)}"
+    private var showRemaining = false
+
+    /**
+     * Where the sound is, large and in the colour of the line, then how long it
+     * is, or how much is left, as a long press picks.
+     */
+    private fun writeTime(position: Long) {
+        val now = timebase.format(position)
+        val rest = if (showRemaining) {
+            "  −${timebase.format((total - position).coerceAtLeast(0))}"
+        } else {
+            " / ${timebase.format(total)}"
+        }
+        val text = SpannableStringBuilder(now).append(rest)
+        val over = Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        text.setSpan(ForegroundColorSpan(Color.rgb(255, 196, 0)), 0, now.length, over)
+        text.setSpan(StyleSpan(Typeface.BOLD), 0, now.length, over)
+        text.setSpan(RelativeSizeSpan(1.15f), 0, now.length, over)
+        text.setSpan(RelativeSizeSpan(0.85f), now.length, text.length, over)
+        if (shown == null) text.append("\nعينة $position — دوس للانتقال")
+        time.text = text
+    }
 
     private fun show(state: PlaybackState) {
         val playing = state.status == PlaybackStatus.PLAYING
@@ -1952,7 +1993,9 @@ class PlayTest(private val activity: Activity) {
             flash.visibility = if (lit) View.VISIBLE else View.INVISIBLE
         }
         // On its side the bar is short: the time alone, on one line
-        time.text = if (shown != null) clock(position) else "${clock(position)}\nعينة $position — دوس للانتقال"
+        // A finger on the wave says where the readout is, not the sound under it
+        if (timeline.isScrubbing) return
+        writeTime(position)
         timeline.playhead = position
         seek.progress = if (total > 0) (position * seek.max / total).toInt() else 0
     }
