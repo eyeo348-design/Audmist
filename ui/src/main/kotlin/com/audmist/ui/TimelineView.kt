@@ -1,5 +1,7 @@
 package com.audmist.ui
 
+import android.widget.OverScroller
+import android.view.VelocityTracker
 import android.os.Build
 import android.graphics.Rect
 import android.annotation.SuppressLint
@@ -131,7 +133,7 @@ class TimelineView(
             if (value == field) return
             val view = viewport
             // Follow only a line that was in sight: the user may be looking elsewhere
-            if (view != null && gesture == Gesture.NONE && view.shows(field, width.toFloat())) {
+            if (view != null && gesture == Gesture.NONE && !rolling && view.shows(field, width.toFloat())) {
                 viewport = view.following(value, width.toFloat()).within(total, width.toFloat())
             }
             field = value
@@ -264,6 +266,7 @@ class TimelineView(
 
     /** [source] must be safe to read while the player reads it too. Null empties. */
     fun show(source: AudioSource?) {
+        stopRolling()
         total = source?.totalFrames ?: 0
         timebase = Timebase(source?.format?.sampleRate ?: PROJECT_SAMPLE_RATE)
         waveform.show(source)
@@ -325,6 +328,7 @@ class TimelineView(
 
     /** Fills the screen with the selection; false when there is none. */
     fun zoomToSelection(): Boolean {
+        stopRolling()
         val range = selection ?: return false
         if (width == 0) return false
         zoomChosen = true
@@ -335,12 +339,14 @@ class TimelineView(
 
     /** Zooms around the playhead when it is in sight, else around the middle. */
     fun zoom(factor: Float) {
+        stopRolling()
         val view = shown() ?: return
         val x = if (view.shows(playhead, width.toFloat())) view.xOf(playhead) else width / 2f
         zoom(factor, x)
     }
 
     fun showAll() {
+        stopRolling()
         zoomChosen = true
         chooseZoom = false
         viewport = null
@@ -453,8 +459,14 @@ class TimelineView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val view = shown() ?: return false
         val x = event.x - shift
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) speed?.addMovement(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                val wasRolling = rolling
+                stopRolling()
+                speed?.recycle()
+                speed = VelocityTracker.obtain().apply { addMovement(event) }
+                caught = false
                 downX = x
                 lastX = x
                 downRawX = event.x
@@ -462,16 +474,23 @@ class TimelineView(
                 before = selection
                 grabbable = selection?.let { view.edgeAt(it, x, GestureReach.SELECTION_EDGE * density) }
                 val onRuler = event.y < rulerHeight
-                gesture = when (touchStart(onDivider(event.x, event.y), grabbable != null, onRuler, centred)) {
+                val start = touchStart(onDivider(event.x, event.y), grabbable != null, onRuler, centred, wasRolling)
+                gesture = when (start) {
+                    TouchStart.CATCH -> Gesture.TAP
                     TouchStart.DIVIDER -> Gesture.DIVIDER
                     TouchStart.EDGE -> Gesture.EDGE
                     TouchStart.TAP -> Gesture.TAP
                     TouchStart.SCRUB -> Gesture.SCRUB
                 }
-                if (onRuler || gesture == Gesture.DIVIDER) keepTouch()
+                if (start == TouchStart.CATCH) {
+                    caught = true
+                    // It may go on to drag, and never to take an end of the selection
+                    grabbable = null
+                }
+                if (onRuler || gesture == Gesture.DIVIDER || caught) keepTouch()
                 if (gesture == Gesture.SCRUB) scrubbed = view.seekTarget(x, total)
                 if (gesture == Gesture.EDGE) startEdge()
-                if (gesture == Gesture.TAP) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+                if (gesture == Gesture.TAP && !caught) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -536,7 +555,7 @@ class TimelineView(
 
             MotionEvent.ACTION_UP -> {
                 // One seek when the finger lifts, not one for every pixel
-                if (gesture == Gesture.TAP || gesture == Gesture.SCRUB) {
+                if ((gesture == Gesture.TAP && !caught) || gesture == Gesture.SCRUB) {
                     // On the ruler, near a marker means the marker
                     val target = if (gesture == Gesture.SCRUB) {
                         snap(view, x, markers.map { it.range.start })
@@ -549,12 +568,26 @@ class TimelineView(
                     if (gesture == Gesture.TAP) doubleTap(event.eventTime, x)
                 }
                 if (gesture == Gesture.DIVIDER) onBothShare(bothShare)
-                val dragged = scrubbed
-                if (centred && gesture == Gesture.PAN && dragged != null) {
-                    onSeek(dragged)
-                    playhead = dragged
+                val tracker = speed
+                var velocity = 0f
+                if (gesture == Gesture.PAN && tracker != null) {
+                    val limits = ViewConfiguration.get(context)
+                    tracker.computeCurrentVelocity(1000, limits.scaledMaximumFlingVelocity.toFloat())
+                    velocity = tracker.xVelocity.takeIf { abs(it) >= limits.scaledMinimumFlingVelocity } ?: 0f
                 }
-                release()
+                val dragged = scrubbed
+                if (velocity != 0f) {
+                    // The sound goes there when the roll stops; until then the place is kept
+                    gesture = Gesture.NONE
+                    removeCallbacks(hold)
+                    startRolling(velocity)
+                } else {
+                    if (centred && gesture == Gesture.PAN && dragged != null) {
+                        onSeek(dragged)
+                        playhead = dragged
+                    }
+                    release()
+                }
             }
 
             // Taken away, by the page scrolling or the system: nothing half made is kept
@@ -670,6 +703,7 @@ class TimelineView(
         drawEdges(canvas, view, tall)
         drawSelectionLength(canvas, view, wide)
         keepBackSwipeOff(view)
+        drawWhereInFile(canvas, view, tall)
         if (display == TimelineDisplay.BOTH) areas.spectrum?.let { drawGrip(canvas, it.top) }
         drawPlayhead(canvas, view, tall)
         drawFingerTime(canvas, view, wide)
@@ -711,6 +745,82 @@ class TimelineView(
         canvas.drawRoundRect(middle - half, top, middle + half, top + 18 * density, 9 * density, 9 * density, paint)
         paint.color = Color.WHITE
         canvas.drawText(text, middle - half + 5 * density, top + 13 * density, paint)
+    }
+
+    /* A flick keeps the wave rolling, slowing down, as every phone list does */
+    private val roller = OverScroller(context)
+    private var rolling = false
+    private var rolledTo = 0
+    private var speed: VelocityTracker? = null
+    /** This touch only stopped the roll: lifting it is not a tap. */
+    private var caught = false
+
+    private val roll = object : Runnable {
+        override fun run() {
+            if (!rolling) return
+            val view = viewport
+            if (view == null || !roller.computeScrollOffset()) {
+                stopRolling()
+                return
+            }
+            // The wave goes where the finger was going
+            val by = (rolledTo - roller.currX).toFloat()
+            rolledTo = roller.currX
+            if (centred) {
+                val at = scrubbed ?: playhead
+                val next = (at + (by * view.framesPerPixel).toLong()).coerceIn(0, total)
+                scrubbed = next
+                if (next == 0L || next == total) {
+                    stopRolling()
+                    return
+                }
+            } else {
+                viewport = view.scrolledBy(by).within(total, width.toFloat())
+            }
+            invalidate()
+            postOnAnimation(this)
+        }
+    }
+
+    private fun startRolling(velocity: Float) {
+        rolling = true
+        rolledTo = 0
+        roller.fling(0, 0, velocity.toInt(), 0, Int.MIN_VALUE / 2, Int.MAX_VALUE / 2, 0, 0)
+        postOnAnimation(roll)
+    }
+
+    /** Where it stops is where the sound goes, when the line stays in the middle. */
+    private fun stopRolling() {
+        if (!rolling) return
+        rolling = false
+        roller.forceFinished(true)
+        removeCallbacks(roll)
+        val at = scrubbed
+        if (centred && at != null) {
+            onSeek(at)
+            scrubbed = null
+            playhead = at
+        }
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopRolling()
+        super.onDetachedFromWindow()
+    }
+
+    /** Where what is on screen lies in the whole sound, along the foot. */
+    private fun drawWhereInFile(canvas: Canvas, view: Viewport, tall: Float) {
+        if (total <= 0) return
+        val span = width * view.framesPerPixel
+        if (span >= total) return
+        val first = (view.start - shift * view.framesPerPixel).coerceIn(0.0, total.toDouble())
+        val least = 12 * density
+        val long = maxOf((span / total * width).toFloat(), least)
+        // Screen coordinates inside a drawing that may start further right
+        val left = (first / total * width).toFloat().coerceAtMost(width - long) - shift
+        paint.color = Color.argb(150, 255, 255, 255)
+        canvas.drawRect(left, tall - 3 * density, left + long, tall, paint)
     }
 
     private var freed: List<Rect> = emptyList()

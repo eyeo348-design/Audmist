@@ -23,6 +23,11 @@ class GesturesTest {
     }
 
     @Test
+    fun aRollingWaveIsStoppedBeforeAnythingElse() {
+        assertEquals(TouchStart.CATCH, touchStart(true, true, true, false, rolling = true))
+    }
+
+    @Test
     fun holdingAnEndOfTheSelectionKeepsTheSelection() {
         assertEquals(HeldTouch.EDGE, heldTouch(onSelectionEdge = true))
         assertEquals(HeldTouch.SELECT, heldTouch(onSelectionEdge = false))

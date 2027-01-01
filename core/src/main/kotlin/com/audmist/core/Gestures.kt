@@ -43,12 +43,14 @@ fun isDoubleTap(since: Long, window: Int, moved: Float, slop: Int): Boolean =
  *
  * 1. The system taking the touch away: what was half made is dropped.
  * 2. A second finger: zooming. A half made selection is dropped.
- * 3. The divider's grip.
- * 4. An end of the selection: dragged or held, it is the end that is meant.
+ * 3. A wave still rolling from a flick: the touch stops it and does nothing else,
+ *    though it may go on to drag.
+ * 4. The divider's grip.
+ * 5. An end of the selection: dragged or held, it is the end that is meant.
  *    Near a side of the screen it also beats the system's back swipe.
- * 5. A finger that moves before the hold: scrolling, or the sound under it.
- * 6. A finger that stays: a new selection.
- * 7. A finger that lifts: a flag under it, else the place; twice, zoom.
+ * 6. A finger that moves before the hold: scrolling, or the sound under it.
+ * 7. A finger that stays: a new selection.
+ * 8. A finger that lifts: a flag under it, else the place; twice, zoom.
  */
 
 /** What a finger that stayed put, without moving, turns into. */
@@ -58,6 +60,8 @@ fun heldTouch(onSelectionEdge: Boolean): HeldTouch = if (onSelectionEdge) HeldTo
 
 /** What one finger going down on the timeline may become. */
 enum class TouchStart {
+    /** The rolling wave is stopped. */
+    CATCH,
     /** The divider between the two displays is dragged. */
     DIVIDER,
     /** An end of the selection is dragged. */
@@ -69,7 +73,14 @@ enum class TouchStart {
 }
 
 /** The first rule that fits wins: the small targets before the large ones. */
-fun touchStart(onDivider: Boolean, onSelectionEdge: Boolean, onRuler: Boolean, centred: Boolean): TouchStart = when {
+fun touchStart(
+    onDivider: Boolean,
+    onSelectionEdge: Boolean,
+    onRuler: Boolean,
+    centred: Boolean,
+    rolling: Boolean = false,
+): TouchStart = when {
+    rolling -> TouchStart.CATCH
     onDivider -> TouchStart.DIVIDER
     onSelectionEdge && onRuler -> TouchStart.EDGE
     // Centred, the ruler drags the sound like the wave does
@@ -89,6 +100,7 @@ enum class AppGesture(val place: GesturePlace, val how: String, val does: String
     DOUBLE_TAP(GesturePlace.WAVE, "ضغطتين", "تكبير حول المكان"),
     HOLD_DRAG(GesturePlace.WAVE, "ضغطة مطولة ثم سحب", "تحديد جديد"),
     DRAG(GesturePlace.WAVE, "سحب", "الطولي: يمرر الموجة. العرضي: يحرك الصوت تحت المؤشر"),
+    FLICK(GesturePlace.WAVE, "سحبة سريعة", "يكمّل التمرير لوحده، ولمسة توقفه"),
     DRAG_EDGE(GesturePlace.WAVE, "سحب حافة التحديد", "يغيّر بدايته أو نهايته"),
     PINCH_ACROSS(GesturePlace.WAVE, "إصبعين بالعرض", "تكبير الزمن مع التمرير"),
     PINCH_UPRIGHT(GesturePlace.WAVE, "إصبعين بالطول", "ارتفاع الموجة"),
