@@ -805,7 +805,7 @@ class PlayTest(private val activity: Activity) {
             export = Tool(if (upright) "⤴" else "⤴ تصدير") { toast("التصدير لسه متعملش، جاي في مهمته") },
             history = Tool(if (upright) "📜" else "📜 السجل") { showHistory() },
             more = Tool("⋮") { showMore(true) },
-            flag = Tool("علامة جديدة", { addMarker() }, TransportIcon.Sign.FLAG, hold = { showMarkers() }),
+            flag = Tool("علامة جديدة", TransportIcon.Sign.FLAG, hold = { showMarkers() }) { addMarker() },
             zoom = listOf(
                 Tool("+") { timeline.zoom(2f) },
                 Tool("−") { timeline.zoom(0.5f) },
@@ -815,14 +815,12 @@ class PlayTest(private val activity: Activity) {
             height = Tool("↕") { timeline.nextAmplitude() },
             display = Tool("موجة") { chooseDisplay() },
             transport = listOf(
-                Tool("العلامة السابقة", { jumpToMarker(forward = false) }, TransportIcon.Sign.PREVIOUS,
-                    hold = { controller?.seek(0) }),
-                Tool("رجوع 5 ثواني", { controller?.skip(-5L * timebase.sampleRate) }, TransportIcon.Sign.BACK_FIVE),
+                Tool("العلامة السابقة", TransportIcon.Sign.PREVIOUS, hold = { controller?.seek(0) }) { jumpToMarker(forward = false) },
+                Tool("رجوع 5 ثواني", TransportIcon.Sign.BACK_FIVE) { controller?.skip(-5L * timebase.sampleRate) },
             ),
             afterPlay = listOf(
-                Tool("تقديم 5 ثواني", { controller?.skip(5L * timebase.sampleRate) }, TransportIcon.Sign.FORWARD_FIVE),
-                Tool("العلامة التالية", { jumpToMarker(forward = true) }, TransportIcon.Sign.NEXT,
-                    hold = { controller?.seek(total) }),
+                Tool("تقديم 5 ثواني", TransportIcon.Sign.FORWARD_FIVE) { controller?.skip(5L * timebase.sampleRate) },
+                Tool("العلامة التالية", TransportIcon.Sign.NEXT, hold = { controller?.seek(total) }) { jumpToMarker(forward = true) },
             ),
             plain = ToolSet(
                 pinned = BarTool("⛶", "تحديد الكل", "يحدد الملف كله") {

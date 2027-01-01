@@ -27,11 +27,12 @@ private const val SIGN_COLOR = 0xFFE8E8E8.toInt()
 /** A button of this layout: what it says and does. */
 class Tool(
     val label: String,
-    val action: () -> Unit,
     /** A button of the transport shows this instead of its label. */
     val sign: TransportIcon.Sign? = null,
     /** What a long press does, when it does something. */
     val hold: (() -> Unit)? = null,
+    /** Last, so that a plain tool is its label and what it does. */
+    val action: () -> Unit,
 )
 
 /** A tool of the bottom bar: a sign over its name, and what a long press explains. */
