@@ -1,5 +1,7 @@
 package com.audmist.ui
 
+import android.os.Build
+import android.graphics.Rect
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -27,6 +29,8 @@ import com.audmist.core.edgeAt
 import com.audmist.core.edgeScroll
 import com.audmist.core.pinched
 import com.audmist.core.spreadFactor
+import com.audmist.core.heldTouch
+import com.audmist.core.HeldTouch
 import com.audmist.core.touchStart
 import com.audmist.core.isDoubleTap
 import com.audmist.core.TouchStart
@@ -413,11 +417,20 @@ class TimelineView(
     private val hold = Runnable {
         val view = shown() ?: return@Runnable
         if (gesture != Gesture.TAP) return@Runnable
-        gesture = Gesture.SELECT
         keepTouch()
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        anchor = snap(view, lastX, listOf(0, playhead, total) + cuts + markerEdges())
-        selection = FrameRange(anchor)
+        when (heldTouch(grabbable != null)) {
+            HeldTouch.EDGE -> {
+                gesture = Gesture.EDGE
+                startEdge()
+            }
+            HeldTouch.SELECT -> {
+                gesture = Gesture.SELECT
+                anchor = snap(view, lastX, listOf(0, playhead, total) + cuts + markerEdges())
+                selection = FrameRange(anchor)
+            }
+        }
+        invalidate()
     }
 
     /** Scrolls while a selecting finger rests at the side of the screen. */
@@ -464,6 +477,7 @@ class TimelineView(
             MotionEvent.ACTION_POINTER_DOWN -> {
                 // A second finger means zooming: a half made selection is dropped
                 if (gesture == Gesture.SELECT || gesture == Gesture.EDGE) selection = before
+                if (gesture == Gesture.DIVIDER) onBothShare(bothShare)
                 removeCallbacks(hold)
                 gesture = Gesture.ZOOM
                 scrubbed = null
@@ -543,8 +557,11 @@ class TimelineView(
                 release()
             }
 
-            // The page took the touch to scroll up or down
-            MotionEvent.ACTION_CANCEL -> release()
+            // Taken away, by the page scrolling or the system: nothing half made is kept
+            MotionEvent.ACTION_CANCEL -> {
+                if (gesture == Gesture.SELECT || gesture == Gesture.EDGE) selection = before
+                release()
+            }
         }
         invalidate()
         return true
@@ -652,6 +669,7 @@ class TimelineView(
 
         drawEdges(canvas, view, tall)
         drawSelectionLength(canvas, view, wide)
+        keepBackSwipeOff(view)
         if (display == TimelineDisplay.BOTH) areas.spectrum?.let { drawGrip(canvas, it.top) }
         drawPlayhead(canvas, view, tall)
         drawFingerTime(canvas, view, wide)
@@ -693,6 +711,23 @@ class TimelineView(
         canvas.drawRoundRect(middle - half, top, middle + half, top + 18 * density, 9 * density, 9 * density, paint)
         paint.color = Color.WHITE
         canvas.drawText(text, middle - half + 5 * density, top + 13 * density, paint)
+    }
+
+    private var freed: List<Rect> = emptyList()
+
+    /** An end of the selection near a side is dragged, not swiped back from. */
+    private fun keepBackSwipeOff(view: Viewport) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val near = GestureReach.BACK_SWIPE * density
+        val half = (GestureReach.BACK_SWIPE_FREE * density).toInt()
+        val middle = ((rulerHeight + height) / 2).toInt()
+        val rects = selection?.let { listOf(it.start, it.end) }.orEmpty()
+            .map { view.xOf(it) + shift }
+            .filter { it in 0f..near || it in (width - near)..width.toFloat() }
+            .map { Rect((it - near).toInt(), middle - half, (it + near).toInt(), middle + half) }
+        if (rects == freed) return
+        freed = rects
+        systemGestureExclusionRects = rects
     }
 
     private fun drawCuts(canvas: Canvas, view: Viewport, wide: Float, tall: Float) {

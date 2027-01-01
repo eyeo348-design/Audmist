@@ -23,6 +23,12 @@ class GesturesTest {
     }
 
     @Test
+    fun holdingAnEndOfTheSelectionKeepsTheSelection() {
+        assertEquals(HeldTouch.EDGE, heldTouch(onSelectionEdge = true))
+        assertEquals(HeldTouch.SELECT, heldTouch(onSelectionEdge = false))
+    }
+
+    @Test
     fun aSecondTapMustBeSoonAndNear() {
         assertTrue(isDoubleTap(since = 100, window = 300, moved = 20f, slop = 10))
         assertFalse(isDoubleTap(since = 400, window = 300, moved = 0f, slop = 10))

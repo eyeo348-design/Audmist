@@ -12,6 +12,10 @@ import kotlin.math.abs
 object GestureReach {
     /** From an end of the selection, to take hold of it. */
     const val SELECTION_EDGE = 16f
+    /** From a side of the screen, where an end of the selection keeps the back swipe off. */
+    const val BACK_SWIPE = 40f
+    /** Half the height kept off it, around the grip; the system allows 200dp in all. */
+    const val BACK_SWIPE_FREE = 24f
     /** From a cut, a marker or the playhead, for a selection to catch on it. */
     const val SNAP = 6f
     /** The strip at each side where a selecting finger scrolls, and its fastest step. */
@@ -33,6 +37,24 @@ private const val DOUBLE_TAP_SLOPS = 3
 
 fun isDoubleTap(since: Long, window: Int, moved: Float, slop: Int): Boolean =
     since < window && abs(moved) < slop * DOUBLE_TAP_SLOPS
+
+/*
+ * Who wins when two gestures fit the same touch, strongest first:
+ *
+ * 1. The system taking the touch away: what was half made is dropped.
+ * 2. A second finger: zooming. A half made selection is dropped.
+ * 3. The divider's grip.
+ * 4. An end of the selection: dragged or held, it is the end that is meant.
+ *    Near a side of the screen it also beats the system's back swipe.
+ * 5. A finger that moves before the hold: scrolling, or the sound under it.
+ * 6. A finger that stays: a new selection.
+ * 7. A finger that lifts: a flag under it, else the place; twice, zoom.
+ */
+
+/** What a finger that stayed put, without moving, turns into. */
+enum class HeldTouch { EDGE, SELECT }
+
+fun heldTouch(onSelectionEdge: Boolean): HeldTouch = if (onSelectionEdge) HeldTouch.EDGE else HeldTouch.SELECT
 
 /** What one finger going down on the timeline may become. */
 enum class TouchStart {
