@@ -1566,6 +1566,7 @@ class PlayTest(private val activity: Activity) {
     private fun present(source: AudioSource, edited: Boolean = false): PlaybackController {
         // Another sound: what was compared is gone
         versus = null
+        if (!edited) shown?.meter?.reset()
         val old = controller
         controller = null
         old?.close()
@@ -2312,9 +2313,30 @@ class PlayTest(private val activity: Activity) {
         }
     }
 
+    /**
+     * The meter of the editor reads the summary of the sound where the line is,
+     * not what was last sent out: so it moves with what is heard, in both
+     * channels, and with every edit.
+     */
+    private fun showLevel(position: Long) {
+        val meter = shown?.meter ?: return
+        val peaks = timeline.peaks
+        // A thirtieth of a second, about one step of the eye
+        val end = minOf(position + timebase.sampleRate / 30, total)
+        if (controller?.state?.status != PlaybackStatus.PLAYING || peaks == null || end <= position) {
+            meter.show(FloatArray(0))
+            return
+        }
+        meter.show(FloatArray(peaks.channels) { channel ->
+            val column = peaks.columns(channel, position, end, 1)
+            maxOf(column.max[0], -column.min[0])
+        })
+    }
+
     private fun showPosition() {
         if (dragging) return
         val position = playhead?.frameAt(System.nanoTime()) ?: return
+        showLevel(position)
         // Lit for the first moment of every second
         if (checkingSync) {
             val lit = controller?.state?.status == PlaybackStatus.PLAYING &&

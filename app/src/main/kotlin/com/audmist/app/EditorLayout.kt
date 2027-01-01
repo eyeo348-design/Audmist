@@ -1,5 +1,6 @@
 package com.audmist.app
 
+import com.audmist.ui.LevelMeterView
 import com.audmist.ui.Type
 import com.audmist.ui.Palette
 import android.annotation.SuppressLint
@@ -149,6 +150,8 @@ class EditorLayout(
     /** How far each set was scrolled, to find it as it was left. */
     private val scrolled = HashMap<Boolean, Int>()
 
+    /** Each layout has its own: only the one on screen is fed. */
+    val meter = LevelMeterView(context)
     private val compareButton = holdButton(compare)
     private val fitButton = button(fitSelection)
     private val heightButton = button(height)
@@ -215,6 +218,7 @@ class EditorLayout(
             })
             addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(waveSlot, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            addView(meter, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(seekSlot, LinearLayout.LayoutParams(MATCH, WRAP))
             // One row for what changes the sound's history and how much of it shows
             addView(row().apply {
@@ -262,6 +266,7 @@ class EditorLayout(
                     }
                 }, LinearLayout.LayoutParams(dp(56), MATCH))
             }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            addView(meter, LinearLayout.LayoutParams(MATCH, WRAP))
             // One bar under the wave: the transport stays, the tools scroll beside it
             addView(row().apply {
                 setBackgroundColor(Palette.SURFACE)
