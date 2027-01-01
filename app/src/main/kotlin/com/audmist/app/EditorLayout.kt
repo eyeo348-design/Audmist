@@ -279,7 +279,8 @@ class EditorLayout(
         // A height of its own: the text inside sizes itself to it
         borrow(time, timeSlot, dp(32))
         borrow(preparing, preparingSlot)
-        borrow(selectionLabel, selectionSlot, dp(32))
+        // On its side it takes two lines, beside the taller name and time
+        borrow(selectionLabel, selectionSlot, dp(if (upright) 32 else 44))
         borrow(undo, undoSlot)
         borrow(redo, redoSlot)
         borrow(markers, markerSlot)
