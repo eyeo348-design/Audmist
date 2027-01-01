@@ -2,7 +2,9 @@ package com.audmist.app
 
 import com.audmist.ui.Type
 import com.audmist.ui.Palette
+import android.annotation.SuppressLint
 import android.content.Context
+import android.view.MotionEvent
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
@@ -31,6 +33,9 @@ class Tool(
     /** Last, so that a plain tool is its label and what it does. */
     val action: () -> Unit,
 )
+
+/** A button that does something only for as long as a finger is on it. */
+class HoldTool(val label: String, val ready: () -> Boolean, val press: () -> Unit, val release: () -> Unit)
 
 /** A tool of the bottom bar: a sign over its name, and what a long press explains. */
 class BarTool(
@@ -90,6 +95,8 @@ class EditorLayout(
     /** Opens the sheet of everything else. */
     more: Tool,
     flag: Tool,
+    /** Held to hear the sound before it was worked on. */
+    private val compare: HoldTool,
     /** Down the side of the wave, or in a row under it: how much of the sound is on screen. */
     private val zoom: List<Tool>,
     fitSelection: Tool,
@@ -142,6 +149,7 @@ class EditorLayout(
     /** How far each set was scrolled, to find it as it was left. */
     private val scrolled = HashMap<Boolean, Int>()
 
+    private val compareButton = holdButton(compare)
     private val fitButton = button(fitSelection)
     private val heightButton = button(height)
 
@@ -203,6 +211,7 @@ class EditorLayout(
                 gravity = Gravity.CENTER_VERTICAL
                 addView(selectionSlot, share(6f))
                 addView(preparingSlot, share(1f))
+                addView(compareButton, LinearLayout.LayoutParams(dp(64), WRAP))
             })
             addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(waveSlot, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -232,6 +241,7 @@ class EditorLayout(
             top.addView(name, share(3.4f))
             top.addView(preparingSlot, share(0.7f))
             top.addView(selectionSlot, share(1.8f))
+            top.addView(compareButton, LinearLayout.LayoutParams(dp(52), WRAP))
             top.addView(redoSlot, share(1.2f))
             top.addView(undoSlot, share(1.2f))
             top.addView(exportButton, share(1f))
@@ -341,6 +351,7 @@ class EditorLayout(
 
     /** For what became possible, or stopped being, without the bar changing. */
     fun refreshTools() {
+        compareButton.alpha = if (compare.ready()) 1f else 0.4f
         for ((tool, view) in onBar) {
             view.alpha = if (tool.ready()) 1f else 0.4f
             mark(view, tool.active())
@@ -390,6 +401,34 @@ class EditorLayout(
     }
 
     private fun share(weight: Float) = LinearLayout.LayoutParams(0, WRAP, weight)
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun holdButton(tool: HoldTool) = Button(context).apply {
+        text = tool.label
+        textSize = Type.CAPTION
+        isAllCaps = false
+        minWidth = 0
+        minimumWidth = 0
+        minHeight = 0
+        minimumHeight = dp(40)
+        setPadding(dp(4), 0, dp(4), 0)
+        contentDescription = "اضغط مع الاستمرار لسماع الأصل"
+        setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.isPressed = true
+                    mark(view, tool.ready())
+                    tool.press()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.isPressed = false
+                    mark(view, false)
+                    tool.release()
+                }
+            }
+            true
+        }
+    }
 
     private fun button(tool: Tool) = Button(context).apply {
         val sign = tool.sign

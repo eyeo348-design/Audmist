@@ -50,6 +50,10 @@ import com.audmist.audio.PlaybackFocus
 import com.audmist.audio.contentDigest
 import com.audmist.audio.openAudio
 import com.audmist.audio.openAudioOutput
+import com.audmist.core.unprocessed
+import com.audmist.core.isProcessed
+import com.audmist.core.SwitchSource
+import com.audmist.core.INSERTED_SILENCE_KEY
 import com.audmist.core.presetRange
 import com.audmist.core.presetGain
 import com.audmist.core.applyPreset
@@ -999,6 +1003,7 @@ class PlayTest(private val activity: Activity) {
             back = Tool("رجوع", TransportIcon.Sign.BACK) { back() },
             export = Tool("تصدير", TransportIcon.Sign.EXPORT) { toast("التصدير لسه متعملش، جاي في مهمته") },
             more = Tool("المزيد", TransportIcon.Sign.MORE) { showSecondaryTools() },
+            compare = HoldTool("الأصل", ready = { versus != null }, press = { startCompare() }, release = { endCompare() }),
             flag = Tool("علامة جديدة", TransportIcon.Sign.FLAG, hold = { showMarkers() }) { addMarker() },
             zoom = listOf(
                 Tool("تكبير", TransportIcon.Sign.ZOOM_IN, low = true) { timeline.zoom(2f) },
@@ -1344,6 +1349,7 @@ class PlayTest(private val activity: Activity) {
         nameProject("")
         history = null
         heardClips = null
+        versus = null
         clipboard = null
         pasted = null
         inserting = false
@@ -1558,6 +1564,8 @@ class PlayTest(private val activity: Activity) {
 
     /** Puts [source] on the timeline and in a new player, from its start. */
     private fun present(source: AudioSource, edited: Boolean = false): PlaybackController {
+        // Another sound: what was compared is gone
+        versus = null
         val old = controller
         controller = null
         old?.close()
@@ -1707,7 +1715,8 @@ class PlayTest(private val activity: Activity) {
         val document = document() ?: return
         val source = document.state.sources.firstOrNull { it.file == ORIGINAL } ?: return
         val length = minOf(timebase.sampleRate.toLong(), source.frames)
-        val quiet = Clip(0, source.id, FrameRange(0, length), 0, isSilent = true)
+        // Marked, so that comparing with the original does not fill it with sound
+        val quiet = Clip(0, source.id, FrameRange(0, length), 0, isSilent = true, extras = mapOf(INSERTED_SILENCE_KEY to "true"))
         put(Clipboard(length, listOf(quiet), listOf(source)), "إدراج سكوت")
     }
 
@@ -2192,18 +2201,65 @@ class PlayTest(private val activity: Activity) {
             showUndoRedo()
             return
         }
+        endCompare()
         heardClips = clips
         // An edit must not stop the listening, nor lose the place
         val old = controller ?: return
         val playing = old.state.status == PlaybackStatus.PLAYING
         val position = playhead?.frameAt(System.nanoTime()) ?: old.state.position
-        val heard = if (untouched) source.borrowed() else ClipsSource(source.format, clips) { other(it)?.first ?: source }
+        fun arranged(list: List<Clip>) = ClipsSource(source.format, list) { other(it)?.first ?: source }
+        val plain = clips.map { it.unprocessed() }
+        val switch = if (clips.isProcessed()) SwitchSource(arranged(clips), arranged(plain)) else null
+        val heard = if (untouched) source.borrowed() else switch ?: arranged(clips)
         val player = present(heard, edited = true)
         player.seek(position.coerceIn(0, total))
         if (playing) startPlaying()
         timeline.cuts = clips.drop(1).map { it.position }
         timeline.markers = project.markers
-        timeline.peaks = if (untouched) whole else whole.arranged(clips) { other(it)?.second ?: whole }
+        val peaks = if (untouched) whole else whole.arranged(clips) { other(it)?.second ?: whole }
+        timeline.peaks = peaks
+        versus = switch?.let { Versus(it, peaks) { whole.arranged(plain) { clip -> other(clip)?.second ?: whole } } }
+        shown?.refreshTools()
+    }
+
+    /* Before and after, for as long as a finger holds the button */
+
+    private class Versus(val source: SwitchSource, val edited: PeakData, plain: () -> PeakData) {
+        /** Made the first time it is asked for. */
+        val plain by lazy(plain)
+        /** Where to go back to, when holding the button started the playing. */
+        var returnTo: Long? = null
+    }
+
+    private var versus: Versus? = null
+
+    private fun startCompare() {
+        val compared = versus
+        val current = controller
+        if (compared == null || current == null) {
+            toast("مفيش حاجة تتقارن: جرّب بعد Gain أو Fade أو إسكات أو اختصار")
+            return
+        }
+        compared.source.useOther = true
+        timeline.peaks = compared.plain
+        if (current.state.status != PlaybackStatus.PLAYING) {
+            val spot = playhead?.frameAt(System.nanoTime()) ?: current.state.position
+            compared.returnTo = spot
+            // From afresh: what was waiting to be heard is the edited sound
+            current.seek(spot)
+            startPlaying()
+        }
+    }
+
+    private fun endCompare() {
+        val compared = versus ?: return
+        if (!compared.source.useOther) return
+        compared.source.useOther = false
+        timeline.peaks = compared.edited
+        val spot = compared.returnTo ?: return
+        compared.returnTo = null
+        controller?.pause()
+        controller?.seek(spot)
     }
 
     private fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_SHORT).show()
