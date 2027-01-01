@@ -62,6 +62,11 @@ android {
     // The screens are laid out on the computer, by the tests
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.testLogging.showStandardStreams = true
+            // A test that hangs fails with its name instead of holding the build
+            it.timeout.set(java.time.Duration.ofMinutes(8))
+        }
     }
 
     compileOptions {

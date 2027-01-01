@@ -41,9 +41,10 @@ class ScreensTest {
 
     private val problems = ArrayList<String>()
 
-    @Test
+    @Test(timeout = 240_000)
     fun everyScreenFitsBothWays() {
         for (phone in phones) {
+            println("SCREENS $phone")
             RuntimeEnvironment.setQualifiers(phone)
             show<MainActivity>("$phone home") {}
             show<LogsActivity>("$phone logs") {}
@@ -61,9 +62,11 @@ class ScreensTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
         idle()
+        val player = field(activity, "playTest")!!
+        // Nothing plays: a moving playhead asks for one frame after another, for ever
+        set(player, "visible", false)
         click(activity, "اختبار المزامنة")
         // That test stays on its page; for this one it is a sound like any other
-        val player = field(activity, "playTest")!!
         set(player, "checkingSync", false)
         set(player, "more", false)
         player.javaClass.getMethod("arrange").invoke(player)
