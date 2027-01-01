@@ -34,6 +34,26 @@ class GesturesTest {
     }
 
     @Test
+    fun theSelectionToolDragsOutASelectionOnTheWaveOnly() {
+        assertEquals(MovedTouch.PAN, movedTouch(false, dragSelects = false, onRuler = false))
+        assertEquals(MovedTouch.SELECT, movedTouch(false, dragSelects = true, onRuler = false))
+        assertEquals(MovedTouch.PAN, movedTouch(false, dragSelects = true, onRuler = true))
+        assertEquals(MovedTouch.EDGE, movedTouch(true, dragSelects = true, onRuler = false))
+    }
+
+    @Test
+    fun onlyATapOnTheWaveOutsideTheSelectionDropsIt() {
+        val range = FrameRange(100, 200)
+        assertTrue(tapClearsSelection(range, 50, onRuler = false, onFlag = false))
+        assertTrue(tapClearsSelection(range, 201, onRuler = false, onFlag = false))
+        assertFalse(tapClearsSelection(range, 150, onRuler = false, onFlag = false))
+        assertFalse(tapClearsSelection(range, 200, onRuler = false, onFlag = false))
+        assertFalse(tapClearsSelection(range, 50, onRuler = true, onFlag = false))
+        assertFalse(tapClearsSelection(range, 50, onRuler = false, onFlag = true))
+        assertFalse(tapClearsSelection(null, 50, onRuler = false, onFlag = false))
+    }
+
+    @Test
     fun aSecondTapMustBeSoonAndNear() {
         assertTrue(isDoubleTap(since = 100, window = 300, moved = 20f, slop = 10))
         assertFalse(isDoubleTap(since = 400, window = 300, moved = 0f, slop = 10))

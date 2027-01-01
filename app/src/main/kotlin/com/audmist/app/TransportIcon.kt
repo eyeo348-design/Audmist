@@ -16,7 +16,7 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
     enum class Sign {
         PLAY, PAUSE, PREVIOUS, NEXT, BACK_FIVE, FORWARD_FIVE, LOOP, FLAG,
         SELECT_ALL, CLOSE, CUT, COPY, PASTE, DELETE, CROP, SILENCE, GAIN, FADE_IN, FADE_OUT,
-        ADD_FILE, ADD_SILENCE, TRIM_START, TRIM_END, MARKERS,
+        ADD_FILE, ADD_SILENCE, TRIM_START, TRIM_END, MARKERS, DRAG_SELECT,
     }
 
     override fun getIntrinsicWidth() = (24 * density).toInt()
@@ -67,6 +67,14 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
                 }
                 paint.style = Paint.Style.FILL
                 canvas.drawRect(9f, 9f, 15f, 15f, paint)
+            }
+            // The text cursor of Audacity's selection tool, between what it takes
+            Sign.DRAG_SELECT -> {
+                stroke()
+                lines(canvas, 12f, 4f, 12f, 20f, 9f, 4f, 15f, 4f, 9f, 20f, 15f, 20f)
+                lines(canvas, 3f, 12f, 8f, 12f, 16f, 12f, 21f, 12f)
+                lines(canvas, 5.5f, 9.5f, 3f, 12f, 3f, 12f, 5.5f, 14.5f)
+                lines(canvas, 18.5f, 9.5f, 21f, 12f, 21f, 12f, 18.5f, 14.5f)
             }
             Sign.CLOSE -> {
                 stroke()

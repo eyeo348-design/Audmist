@@ -48,7 +48,8 @@ fun isDoubleTap(since: Long, window: Int, moved: Float, slop: Int): Boolean =
  * 4. The divider's grip.
  * 5. An end of the selection: dragged or held, it is the end that is meant.
  *    Near a side of the screen it also beats the system's back swipe.
- * 6. A finger that moves before the hold: scrolling, or the sound under it.
+ * 6. A finger that moves before the hold: scrolling, or the sound under it;
+ *    with the selection tool on, a new selection.
  * 7. A finger that stays: a new selection.
  * 8. A finger that lifts: a flag under it, else the place; twice, zoom.
  */
@@ -57,6 +58,28 @@ fun isDoubleTap(since: Long, window: Int, moved: Float, slop: Int): Boolean =
 enum class HeldTouch { EDGE, SELECT }
 
 fun heldTouch(onSelectionEdge: Boolean): HeldTouch = if (onSelectionEdge) HeldTouch.EDGE else HeldTouch.SELECT
+
+/** What one finger that moved, before the hold, turns into. */
+enum class MovedTouch { EDGE, SELECT, PAN }
+
+/**
+ * [dragSelects] is the selection tool of Audacity: a drag on the wave selects at
+ * once. The ruler stays for moving around.
+ */
+fun movedTouch(onSelectionEdge: Boolean, dragSelects: Boolean, onRuler: Boolean): MovedTouch = when {
+    onSelectionEdge -> MovedTouch.EDGE
+    dragSelects && !onRuler -> MovedTouch.SELECT
+    else -> MovedTouch.PAN
+}
+
+/**
+ * A tap on the wave outside the selection drops it, as in Audacity and BandLab.
+ * Inside it only the line moves. The ruler and the flags are for moving around
+ * and drop nothing.
+ */
+fun tapClearsSelection(selection: FrameRange?, target: Long, onRuler: Boolean, onFlag: Boolean): Boolean =
+    selection != null && !selection.isEmpty && !onRuler && !onFlag &&
+        (target < selection.start || target > selection.end)
 
 /** What one finger going down on the timeline may become. */
 enum class TouchStart {
@@ -97,6 +120,8 @@ enum class GesturePlace(val title: String) {
 /** The list a user reads. No two gestures share a place and a way. */
 enum class AppGesture(val place: GesturePlace, val how: String, val does: String) {
     TAP(GesturePlace.WAVE, "ضغطة", "ينقل المؤشر"),
+    TAP_OUTSIDE(GesturePlace.WAVE, "ضغطة خارج التحديد", "ينقل المؤشر ويلغي التحديد"),
+    TOOL_DRAG(GesturePlace.WAVE, "سحب وزر «سحب للتحديد» شغال", "تحديد على طول"),
     DOUBLE_TAP(GesturePlace.WAVE, "ضغطتين", "تكبير حول المكان"),
     HOLD_DRAG(GesturePlace.WAVE, "ضغطة مطولة ثم سحب", "تحديد جديد"),
     DRAG(GesturePlace.WAVE, "سحب", "الطولي: يمرر الموجة. العرضي: يحرك الصوت تحت المؤشر"),

@@ -131,6 +131,11 @@ class PlayTest(private val activity: Activity) {
             if (timeline.centred && player != null && player.state.status != PlaybackStatus.PLAYING) player.seek(it.start)
         },
     )
+    // After the timeline: it tells of taps that drop the selection
+    init {
+        timeline.onDeselect = { selections.clear() }
+    }
+
     private var total = 0L
     private var timebase = Timebase()
     private var opening: Opening? = null
@@ -975,6 +980,10 @@ class PlayTest(private val activity: Activity) {
         val paste = tool("لصق", "PASTE", "يلصق آخر جزء اتنسخ أو اتقص", ready = { clipboard != null }) { paste() }
         val fadeIn = tool("Fade In", "FADE_IN", "الصوت يعلى بالتدريج") { fadeSelection(isIn = true) }
         val fadeOut = tool("Fade Out", "FADE_OUT", "الصوت يوطى بالتدريج") { fadeSelection(isIn = false) }
+        val dragSelect = tool(
+            "سحب للتحديد", "DRAG_SELECT", "السحب على الموجة يحدد. للتنقل: المسطرة أو إصبعين",
+            active = { timeline.dragSelects },
+        ) { toggleDragSelects() }
         val editor = EditorLayout(
             activity, upright, time, preparing, selectionLabel, undoButton, redoButton, markerRow, timeline,
             playButton, loopButton, seek,
@@ -1005,6 +1014,7 @@ class PlayTest(private val activity: Activity) {
                 },
                 groups = listOf(
                     listOf(
+                        dragSelect,
                         paste,
                         tool("قص البداية", "TRIM_START", "يشيل كل اللي قبل المؤشر", removes = true) { trim(start = true) },
                         tool("قص النهاية", "TRIM_END", "يشيل كل اللي بعد المؤشر", removes = true) { trim(start = false) },
@@ -1031,6 +1041,8 @@ class PlayTest(private val activity: Activity) {
                         tool("Gain", "GAIN", "يعلي أو يوطي المحدد") { askForGain() },
                     ),
                     listOf(fadeIn, fadeOut),
+                    // Last here: the edits of the selection come first
+                    listOf(dragSelect),
                 ),
             ),
         )
@@ -1043,6 +1055,12 @@ class PlayTest(private val activity: Activity) {
         editor.showHeight(timeline.amplitude)
         editor.showDisplay(displayName(timeline.display), timeline.display != TimelineDisplay.WAVE)
         return editor
+    }
+
+    private fun toggleDragSelects() {
+        timeline.dragSelects = !timeline.dragSelects
+        shown?.refreshTools()
+        if (timeline.dragSelects) toast("اسحب على الموجة للتحديد. للتنقل: المسطرة أو إصبعين")
     }
 
     private fun displayName(display: TimelineDisplay) = when (display) {
@@ -1163,6 +1181,8 @@ class PlayTest(private val activity: Activity) {
         timeline.centred = sideways
         fitTime(wanted != null)
         wanted?.showTools(selection != null)
+        // The other layout's buttons may have been switched meanwhile
+        wanted?.refreshTools()
         wanted?.attach()
         page?.visibility = if (wanted == null) View.VISIBLE else View.GONE
         showSystemBars(!sideways)

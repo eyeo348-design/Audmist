@@ -33,6 +33,9 @@ import com.audmist.core.pinched
 import com.audmist.core.pinchesHeight
 import com.audmist.core.spreadFactor
 import com.audmist.core.heldTouch
+import com.audmist.core.movedTouch
+import com.audmist.core.MovedTouch
+import com.audmist.core.tapClearsSelection
 import com.audmist.core.HeldTouch
 import com.audmist.core.touchStart
 import com.audmist.core.isDoubleTap
@@ -82,6 +85,16 @@ class TimelineView(
     private var total = 0L
     private var timebase = Timebase()
     private var viewport: Viewport? = null
+
+    /** The selection tool: a drag on the wave selects without holding first. */
+    var dragSelects = false
+
+    /** A tap outside the selection asks for it to be dropped. */
+    var onDeselect: () -> Unit = {}
+
+    /** Waits out a second tap, which zooms and keeps the selection. */
+    private var dropping: Runnable? = null
+    private var downOnRuler = false
 
     private var gesture = Gesture.NONE
     private var downX = 0f
@@ -276,6 +289,7 @@ class TimelineView(
 
     /** [source] must be safe to read while the player reads it too. Null empties. */
     fun show(source: AudioSource?) {
+        keepSelection()
         stopRolling()
         total = source?.totalFrames ?: 0
         timebase = Timebase(source?.format?.sampleRate ?: PROJECT_SAMPLE_RATE)
@@ -440,13 +454,32 @@ class TimelineView(
                 gesture = Gesture.EDGE
                 startEdge()
             }
-            HeldTouch.SELECT -> {
-                gesture = Gesture.SELECT
-                anchor = snap(view, lastX, listOf(0, playhead, total) + cuts + markerEdges())
-                selection = FrameRange(anchor)
-            }
+            HeldTouch.SELECT -> startSelecting(view, lastX)
         }
         invalidate()
+    }
+
+    private fun startSelecting(view: Viewport, x: Float) {
+        keepSelection()
+        gesture = Gesture.SELECT
+        anchor = snap(view, x, listOf(0, playhead, total) + cuts + markerEdges())
+        selection = FrameRange(anchor)
+    }
+
+    private fun dropLater() {
+        keepSelection()
+        val dropped = selection
+        val drop = Runnable {
+            // Only the one that was tapped away from
+            if (selection == dropped) onDeselect()
+        }
+        dropping = drop
+        postDelayed(drop, ViewConfiguration.getDoubleTapTimeout().toLong())
+    }
+
+    private fun keepSelection() {
+        dropping?.let { removeCallbacks(it) }
+        dropping = null
     }
 
     /** Scrolls while a selecting finger rests at the side of the screen. */
@@ -484,6 +517,7 @@ class TimelineView(
                 before = selection
                 grabbable = selection?.let { view.edgeAt(it, x, GestureReach.SELECTION_EDGE * density) }
                 val onRuler = event.y < rulerHeight
+                downOnRuler = onRuler
                 val start = touchStart(onDivider(event.x, event.y), grabbable != null, onRuler, centred, wasRolling)
                 gesture = when (start) {
                     TouchStart.CATCH -> Gesture.TAP
@@ -535,13 +569,14 @@ class TimelineView(
                 if (gesture == Gesture.TAP && abs(event.x - downRawX) > slop) {
                     removeCallbacks(hold)
                     keepTouch()
-                    val held = grabbable
-                    if (held != null) {
-                        edge = held
-                        gesture = Gesture.EDGE
-                        startEdge()
-                    } else {
-                        gesture = Gesture.PAN
+                    when (movedTouch(grabbable != null, dragSelects, downOnRuler)) {
+                        MovedTouch.EDGE -> {
+                            gesture = Gesture.EDGE
+                            startEdge()
+                        }
+                        // From where the finger went down, not where it is by now
+                        MovedTouch.SELECT -> startSelecting(view, downX)
+                        MovedTouch.PAN -> gesture = Gesture.PAN
                     }
                 }
                 when (gesture) {
@@ -570,15 +605,24 @@ class TimelineView(
                 // One seek when the finger lifts, not one for every pixel
                 if ((gesture == Gesture.TAP && !caught) || gesture == Gesture.SCRUB) {
                     // On the ruler, near a marker means the marker
+                    val flag = flagAt(view, x, event.y)
                     val target = if (gesture == Gesture.SCRUB) {
                         snap(view, x, markers.map { it.range.start })
                     } else {
-                        flagAt(view, x, event.y)?.range?.start ?: view.seekTarget(x, total)
+                        flag?.range?.start ?: view.seekTarget(x, total)
                     }
+                    val drops = gesture == Gesture.TAP &&
+                        tapClearsSelection(selection, target, downOnRuler, flag != null)
                     onSeek(target)
                     playhead = target
                     performClick()
-                    if (gesture == Gesture.TAP) doubleTap(event.eventTime, x)
+                    if (gesture == Gesture.TAP) {
+                        if (doubleTap(event.eventTime, x)) {
+                            keepSelection()
+                        } else if (drops) {
+                            dropLater()
+                        }
+                    }
                 }
                 if (gesture == Gesture.DIVIDER) onBothShare(bothShare)
                 val tracker = speed
@@ -721,11 +765,13 @@ class TimelineView(
     private fun snap(view: Viewport, x: Float, targets: List<Long>): Long =
         view.snapped(x, targets, GestureReach.SNAP * density, total)
 
-    private fun doubleTap(time: Long, x: Float) {
+    /** Zooms on a second tap, and says whether this was one. */
+    private fun doubleTap(time: Long, x: Float): Boolean {
         val again = isDoubleTap(time - tappedAt, ViewConfiguration.getDoubleTapTimeout(), x - tappedX, slop)
         if (again) zoom(DOUBLE_TAP_ZOOM, x)
         tappedAt = if (again) 0 else time
         tappedX = x
+        return again
     }
 
     private fun keepTouch() {
