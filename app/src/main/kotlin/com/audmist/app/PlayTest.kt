@@ -433,6 +433,49 @@ class PlayTest(private val activity: Activity) {
     private fun delayKey(kind: OutputKind) =
         if (kind == OutputKind.SPEAKER) DELAY_KEY else "${DELAY_KEY}_${kind.name}"
 
+    private var decibelButton: Button? = null
+
+    private fun toggleDecibels() {
+        decibelButton?.text = if (timeline.toggleDecibels()) "عرض dB: نعم" else "عرض dB: لا"
+    }
+
+    /** Everything that has no place on a bar. Toggles are marked while they are on. */
+    private fun showSecondaryTools() {
+        fun mark(on: Boolean) = if (on) "✓ " else ""
+        fun nudge(name: String, frames: () -> Long) = SheetTool(name, stays = true) { controller?.skip(frames()) }
+        val sections = mutableListOf(
+            SheetSection("التعديلات", listOf(
+                SheetTool("📜 سجل التعديلات") { showHistory() },
+                SheetTool("${mark(cleanCuts.isChecked)}قص عند الصفر") { cleanCuts.isChecked = !cleanCuts.isChecked },
+            )),
+            SheetSection("التحديد", listOf(
+                SheetTool("[ من المؤشر") { mark { selections.current.startingAt(it, total) } },
+                SheetTool("لحد المؤشر ]") { mark { selections.current.endingAt(it, total) } },
+                SheetTool("التحديد السابق") { if (!selections.restore()) toast("مفيش تحديد قبله") },
+                SheetTool("حوافه على الصفر") { snapToZero() },
+            )),
+            SheetSection("العلامات", listOf(
+                SheetTool("📑 قائمة العلامات") { showMarkers() },
+            )),
+            SheetSection("تحريك دقيق", listOf(
+                SheetTool("اذهب إلى وقت…") { askForPosition() },
+                nudge("−10ms") { -timebase.framesAt(0.01) },
+                nudge("+10ms") { timebase.framesAt(0.01) },
+                nudge("−1 عينة") { -1L },
+                nudge("+1 عينة") { 1L },
+            )),
+            SheetSection("العرض والملف", listOf(
+                SheetTool("${mark(timeline.inDecibels)}الموجة بالديسيبل") { toggleDecibels() },
+                SheetTool("🔒 فحص الملف الأصلي") { checkOriginals() },
+            )),
+        )
+        // The page of tests is the upright one
+        if (!turned) {
+            sections += SheetSection("للمطور", listOf(SheetTool("صفحة الاختبار") { showMore(true) }))
+        }
+        showToolSheet(activity, sections, columns = if (turned) 4 else 2)
+    }
+
     private fun jumpButton(label: String, jump: (PlaybackController) -> Unit) = Button(activity).apply {
         text = label
         setOnClickListener { controller?.let(jump) }
@@ -692,8 +735,9 @@ class PlayTest(private val activity: Activity) {
                 }
             }, half)
             addView(Button(activity).apply {
+                decibelButton = this
                 text = "عرض dB: لا"
-                setOnClickListener { text = if (timeline.toggleDecibels()) "عرض dB: نعم" else "عرض dB: لا" }
+                setOnClickListener { toggleDecibels() }
             }, half)
         })
         addView(seek)
@@ -888,8 +932,7 @@ class PlayTest(private val activity: Activity) {
             playButton, loopButton, seek,
             back = Tool("→") { back() },
             export = Tool(if (upright) "⤴" else "⤴ تصدير") { toast("التصدير لسه متعملش، جاي في مهمته") },
-            history = Tool(if (upright) "📜" else "📜 السجل") { showHistory() },
-            more = Tool("⋮") { showMore(true) },
+            more = Tool("⋮") { showSecondaryTools() },
             flag = Tool("علامة جديدة", TransportIcon.Sign.FLAG, hold = { showMarkers() }) { addMarker() },
             zoom = listOf(
                 Tool("+") { timeline.zoom(2f) },
@@ -923,7 +966,6 @@ class PlayTest(private val activity: Activity) {
                         tool("إضافة سكوت", "ADD_SILENCE", "يدخل ثانية سكوت عند المؤشر") { insertSilence() },
                     ),
                     listOf(fadeIn, fadeOut),
-                    listOf(tool("العلامات", "MARKERS", "قائمة العلامات") { showMarkers() }),
                 ),
             ),
             selecting = ToolSet(

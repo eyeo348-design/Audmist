@@ -304,6 +304,8 @@ class TimelineView(
         }
     }
 
+    val inDecibels: Boolean get() = waveform.decibels
+
     /** Switches the height between as it is and decibels; true for decibels. */
     fun toggleDecibels(): Boolean {
         waveform.decibels = !waveform.decibels

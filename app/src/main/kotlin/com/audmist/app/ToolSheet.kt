@@ -1,0 +1,66 @@
+package com.audmist.app
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/** A tool of the sheet. One that [stays] can be tapped again and again. */
+class SheetTool(val name: String, val stays: Boolean = false, val action: () -> Unit)
+
+class SheetSection(val title: String, val tools: List<SheetTool>)
+
+/**
+ * Every tool that is not on a bar, in one place: a sheet from the bottom, as in
+ * BandLab, sorted into sections as the menus of Audacity are.
+ */
+fun showToolSheet(activity: Activity, sections: List<SheetSection>, columns: Int): AlertDialog {
+    val density = activity.resources.displayMetrics.density
+    fun dp(value: Int) = (value * density).toInt()
+    lateinit var sheet: AlertDialog
+
+    val list = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(12), dp(4), dp(12), dp(12))
+    }
+    for (section in sections) {
+        list.addView(TextView(activity).apply {
+            text = section.title
+            textSize = 13f
+            setTextColor(0xFFFFC400.toInt())
+            setPadding(dp(4), dp(12), dp(4), dp(2))
+        })
+        for (row in section.tools.chunked(columns)) {
+            list.addView(LinearLayout(activity).apply {
+                for (tool in row) {
+                    addView(Button(activity).apply {
+                        text = tool.name
+                        isAllCaps = false
+                        textSize = 13f
+                        setOnClickListener {
+                            if (!tool.stays) sheet.dismiss()
+                            tool.action()
+                        }
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                }
+                // A short last row keeps the width of the others
+                repeat(columns - row.size) {
+                    addView(TextView(activity), LinearLayout.LayoutParams(0, 1, 1f))
+                }
+            })
+        }
+    }
+    sheet = AlertDialog.Builder(activity)
+        .setView(ScrollView(activity).apply { addView(list) })
+        .create()
+    sheet.show()
+    sheet.window?.apply {
+        setGravity(Gravity.BOTTOM)
+        setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+    return sheet
+}

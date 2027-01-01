@@ -76,8 +76,7 @@ class EditorLayout(
     private val seek: View,
     back: Tool,
     export: Tool,
-    history: Tool,
-    /** Opens the page of everything else; only shown upright. */
+    /** Opens the sheet of everything else. */
     more: Tool,
     flag: Tool,
     /** Down the side of the wave, or in a row under it: how much of the sound is on screen. */
@@ -183,7 +182,6 @@ class EditorLayout(
         if (upright) {
             top.addView(button(back), LinearLayout.LayoutParams(dp(48), WRAP))
             top.addView(name, share(1f))
-            top.addView(button(history), LinearLayout.LayoutParams(dp(48), WRAP))
             top.addView(exportButton, LinearLayout.LayoutParams(dp(48), WRAP))
             top.addView(button(more), LinearLayout.LayoutParams(dp(48), WRAP))
 
@@ -222,8 +220,8 @@ class EditorLayout(
             top.addView(selectionSlot, share(1.8f))
             top.addView(redoSlot, share(1.2f))
             top.addView(undoSlot, share(1.2f))
-            top.addView(button(history), share(1f))
             top.addView(exportButton, share(1f))
+            top.addView(button(more), LinearLayout.LayoutParams(dp(48), WRAP))
 
             addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
             // Zoom and fit beside the wave, under the right thumb, as few pixels wide as will do

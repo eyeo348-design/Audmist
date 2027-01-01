@@ -22,6 +22,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowPopupMenu
 
 /**
@@ -80,6 +81,15 @@ class ScreensTest {
         // An edit: undo then says what it would undo
         click(activity, "إسكات")
         check(activity, "$phone editor after an edit")
+        click(activity, "⋮")
+        val sheet = ShadowAlertDialog.getLatestAlertDialog()
+        if (sheet == null || !sheet.isShowing) {
+            problems += "$phone: the sheet of tools does not open"
+        } else {
+            check(activity, "$phone tool sheet", sheet.window!!.decorView)
+            sheet.dismiss()
+            idle()
+        }
         // Wave, both, spectrogram: the button goes round and nothing else moves
         var name = "موجة"
         for ((item, next) in listOf(2 to "اتنين", 1 to "طيف", 0 to "موجة")) {
@@ -133,8 +143,7 @@ class ScreensTest {
         idle()
     }
 
-    private fun check(activity: Activity, screen: String) {
-        val root = activity.window.decorView
+    private fun check(activity: Activity, screen: String, root: View = activity.window.decorView) {
         val bounds = Rect(0, 0, root.width, root.height)
         val dp = activity.resources.displayMetrics.density
         val views = everything(root).toList()
