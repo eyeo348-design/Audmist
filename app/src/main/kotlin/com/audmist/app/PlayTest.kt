@@ -578,8 +578,25 @@ class PlayTest(private val activity: Activity) {
         loopButton.contentDescription = if (looping) "التكرار شغال" else "التكرار واقف"
 
         val document = history
-        undoButton.text = if (compact) "↶" else document?.undoLabel?.let { "↶ تراجع: $it" } ?: "↶ تراجع"
-        redoButton.text = if (compact) "↷" else document?.redoLabel?.let { "↷ إعادة: $it" } ?: "↷ إعادة"
+        val undos = document?.undoCount ?: 0
+        val redos = document?.redoCount ?: 0
+        // The number rides on the sign, small; nothing when there is none
+        fun counted(sign: String, steps: Int): CharSequence = if (steps == 0) sign else {
+            SpannableStringBuilder("$sign $steps").apply {
+                setSpan(RelativeSizeSpan(0.75f), sign.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(Color.rgb(255, 196, 0)), sign.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        undoButton.maxLines = if (compact) 1 else 2
+        redoButton.maxLines = undoButton.maxLines
+        undoButton.text = if (compact) counted("↶", undos) else {
+            document?.undoLabel?.let { "↶ تراجع ($undos): $it" } ?: "↶ تراجع"
+        }
+        redoButton.text = if (compact) counted("↷", redos) else {
+            document?.redoLabel?.let { "↷ إعادة ($redos): $it" } ?: "↷ إعادة"
+        }
+        undoButton.contentDescription = "تراجع، متاح $undos"
+        redoButton.contentDescription = "إعادة، متاح $redos"
 
         writeSelection(compact)
 
@@ -2015,7 +2032,7 @@ class PlayTest(private val activity: Activity) {
         }
         val steps = listOf("الملف الأصلي") + document.labels.mapIndexed { index, label -> "${index + 1}. $label" }
         AlertDialog.Builder(activity)
-            .setTitle("سجل التعديلات")
+            .setTitle("سجل التعديلات — تراجع ${document.undoCount}، إعادة ${document.redoCount}")
             .setSingleChoiceItems(steps.toTypedArray(), document.position) { dialog, step ->
                 dialog.dismiss()
                 // Another file may have been opened meanwhile
@@ -2036,8 +2053,9 @@ class PlayTest(private val activity: Activity) {
         val focus = if (redo) document.redoFocus else document.undoFocus
         // The editor's buttons are signs: say what was taken back, as Audacity's menu does
         val name = if (redo) document.redoLabel else document.undoLabel
-        if (shown != null) toast("${if (redo) "إعادة" else "تراجع"}: $name")
         if (redo) document.redo() else document.undo()
+        val left = if (redo) document.redoCount else document.undoCount
+        if (shown != null) toast("${if (redo) "إعادة" else "تراجع"}: $name — فاضل $left")
         pasted = null
         showEdit()
         // Back to the place of the edit; what was undone is selected again

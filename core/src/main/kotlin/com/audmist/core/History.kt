@@ -23,8 +23,12 @@ class History<S>(initial: S, private val limit: Int = 100) {
 
     val state: S get() = entries[position].state
 
-    val canUndo: Boolean get() = position > 0
-    val canRedo: Boolean get() = position < entries.lastIndex
+    /** How many times undo, and redo, can be used from here. */
+    val undoCount: Int get() = position
+    val redoCount: Int get() = entries.lastIndex - position
+
+    val canUndo: Boolean get() = undoCount > 0
+    val canRedo: Boolean get() = redoCount > 0
     val undoLabel: String? get() = if (canUndo) entries[position].label else null
     val redoLabel: String? get() = if (canRedo) entries[position + 1].label else null
 

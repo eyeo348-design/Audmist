@@ -89,6 +89,25 @@ class HistoryTest {
     }
 
     @Test
+    fun countsTheStepsBothWays() {
+        val history = History(0, limit = 3)
+        repeat(5) { history.execute(Add(1)) }
+        // No more than are remembered
+        assertEquals(3, history.undoCount)
+        assertEquals(0, history.redoCount)
+
+        history.undo()
+        history.undo()
+        assertEquals(1, history.undoCount)
+        assertEquals(2, history.redoCount)
+
+        // A new edit forgets what could be redone
+        history.execute(Add(7))
+        assertEquals(2, history.undoCount)
+        assertEquals(0, history.redoCount)
+    }
+
+    @Test
     fun knowsWhenThereIsSomethingToSave() {
         val history = History(0)
         history.execute(Add(1))
