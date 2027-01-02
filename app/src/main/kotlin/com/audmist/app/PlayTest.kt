@@ -1405,8 +1405,10 @@ class PlayTest(private val activity: Activity) {
     /** What is playing goes quiet, for the microphone not to hear it. */
     fun hush() = remote.pause()
 
-    fun openFile(uri: Uri) {
+    /** [marks] are frames of the file to set markers at. */
+    fun openFile(uri: Uri, marks: List<Long> = emptyList()) {
         close()
+        pendingMarks = marks
         checkingSync = false
         val current = Opening().also { opening = it }
         panel.visibility = View.VISIBLE
@@ -1513,6 +1515,7 @@ class PlayTest(private val activity: Activity) {
     }
 
     private var loadedSource: AudioSource? = null
+    private var pendingMarks: List<Long> = emptyList()
 
     /** The decoding ended: the estimated length gives way to the real one. */
     private fun completeLength() {
@@ -1603,6 +1606,7 @@ class PlayTest(private val activity: Activity) {
         flash.visibility = if (checkingSync) View.INVISIBLE else View.GONE
         controls.visibility = View.VISIBLE
         val created = present(source.borrowed())
+        markFromTheStart(source)
         peakKey = key
         decodedWhole = false
         summary = cached?.takeIf { it.channels == source.format.channels }
@@ -1616,6 +1620,19 @@ class PlayTest(private val activity: Activity) {
         listenForUnplugging(true)
         if (visible) startPlaying()
         arrange()
+    }
+
+    /** Markers that come with the file: they are there before any edit, and undo nothing. */
+    private fun markFromTheStart(source: AudioSource) {
+        val marks = pendingMarks.filter { it < source.totalFrames }
+        pendingMarks = emptyList()
+        if (marks.isEmpty()) return
+        val plain = documentOf(source).state
+        val marked = marks.foldIndexed(plain) { i, project, at -> project.addMarker(FrameRange(at, at), "وقفة ${i + 1}") }
+        history = History(marked, limit = 500)
+        heardClips = marked.tracks.single().clips
+        timeline.markers = marked.markers
+        showUndoRedo()
     }
 
     /** Puts [source] on the timeline and in a new player, from its start. */

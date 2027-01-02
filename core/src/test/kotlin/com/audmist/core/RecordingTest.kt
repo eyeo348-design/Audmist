@@ -38,10 +38,12 @@ class RecordingTest {
 
     private class Kept : RecordSink {
         var samples = 0
+        val all = ArrayList<Float>()
         var syncs = 0
         var finished = false
         override fun write(samples: FloatArray, count: Int) {
             this.samples += count
+            all += samples.take(count)
         }
 
         override fun sync() {
@@ -78,8 +80,26 @@ class RecordingTest {
 
     @Test
     fun aPauseLeavesItsTimeOut() {
-        val (_, _, result) = record(List(10) { 0.5f }) { recorder, block -> recorder.paused = block in 3..5 }
-        assertEquals(140L, result.frames)
+        val (recorder, sink, result) = record(List(10) { 0.5f }) { recorder, block -> recorder.paused = block in 3..5 }
+        // The block that goes into the pause is kept, to fade out on
+        assertEquals(160L, result.frames)
+        assertEquals(listOf(80L), result.pauses)
+        assertEquals(1, recorder.pauseCount)
+        // Down to nothing and up from nothing around the join
+        assertEquals(0.5f, sink.all[60])
+        assertEquals(0f, sink.all[79])
+        assertEquals(0f, sink.all[80])
+        assertEquals(0.5f, sink.all[99])
+    }
+
+    @Test
+    fun aPauseAtAnEndJoinsNothing() {
+        val first = record(List(5) { 0.5f }) { recorder, block -> recorder.paused = block < 2 }.third
+        assertEquals(60L, first.frames)
+        assertTrue(first.pauses.isEmpty())
+        val last = record(List(5) { 0.5f }) { recorder, block -> recorder.paused = block >= 3 }.third
+        assertEquals(80L, last.frames)
+        assertTrue(last.pauses.isEmpty())
     }
 
     @Test

@@ -16,7 +16,6 @@ import com.audmist.audio.createRecording
 import com.audmist.audio.microphoneRates
 import com.audmist.audio.phoneRate
 import com.audmist.audio.openMicrophone
-import com.audmist.core.AppError
 import com.audmist.core.AppLog
 import com.audmist.core.CLIP_LEVEL
 import com.audmist.core.GOOD_INPUT_BOTTOM_DB
@@ -28,6 +27,7 @@ import com.audmist.core.AudioFormat
 import com.audmist.core.BitDepth
 import com.audmist.core.bytesPerSecond
 import com.audmist.core.Outcome
+import com.audmist.core.RecordResult
 import com.audmist.core.Recorder
 import com.audmist.core.Timebase
 import com.audmist.core.flatMap
@@ -64,6 +64,8 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
 
     /** The one just made, or found from before. */
     private var last: File? = null
+    /** Where [last] was paused, while the app has not been closed since. */
+    private var lastPauses: List<Long> = emptyList()
 
     val button = Button(activity).apply {
         text = "تسجيل صوت"
@@ -121,7 +123,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
 
     private val pause = button("إيقاف مؤقت") { togglePause() }
     private val stop = button("إنهاء وحفظ") { recorder?.stop() }
-    private val open = button("افتحه في المحرر") { last?.let { player.openFile(Uri.fromFile(it)) } }
+    private val open = button("افتحه في المحرر") { last?.let { player.openFile(Uri.fromFile(it), lastPauses) } }
     private val delete = button("امسح التسجيل") { delete() }
     private val permission: MicPermission by lazy { MicPermission(activity) { afterPermission() } }
     val panel = LinearLayout(activity).apply {
@@ -174,9 +176,12 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     private fun show(current: Recorder) {
         status.text = Timebase(current.format.sampleRate).format(current.frames)
         status.setTextColor(if (current.paused) Palette.TEXT_DIM else Palette.REMOVES)
+        // A stopped clock blinks, as on a recorder: not to be taken for a running one
+        status.alpha = if (current.paused && SystemClock.elapsedRealtime() / 600 % 2 == 1L) 0.3f else 1f
         note.text = when {
             current.silent -> "مفيش أي صوت داخل: ممكن مكالمة أو تطبيق تاني، أو الميكروفون مقفول من الإعدادات السريعة"
-            current.paused -> "متوقف مؤقتًا"
+            current.paused -> "متوقف مؤقتًا — مفيش حاجة بتتسجل" +
+                if (current.pauseCount == 0) "" else " · وقفة ${current.pauseCount}"
             current.clipped -> "الصوت تشبّع: ابعد الموبايل شوية"
             else -> "بيسجل… متخرجش من التطبيق"
         } + "\n${kind(current)}\nالمساحة تكفي ${lengthOf(recordableSeconds(folder.usableSpace, current.format, recording))} كمان" +
@@ -341,7 +346,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
                 worker = thread(name = "record") {
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
                     val result = made.run()
-                    activity.runOnUiThread { ended(file, made, result.frames, result.failure) }
+                    activity.runOnUiThread { ended(file, made, result) }
                 }
                 panel.post(tick)
             },
@@ -367,11 +372,19 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         pause.text = if (current.paused) "كمّل التسجيل" else "إيقاف مؤقت"
     }
 
-    private fun ended(file: File, current: Recorder, frames: Long, failure: AppError?) {
+    private fun ended(file: File, current: Recorder, result: RecordResult) {
+        val frames = result.frames
+        val failure = result.failure
         recorder = null
         worker = null
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (frames == 0L) file.delete() else last = file
+        if (frames == 0L) {
+            file.delete()
+        } else {
+            last = file
+            lastPauses = result.pauses
+        }
+        status.alpha = 1f
         show(recording = false)
         showChoices()
         val length = Timebase(current.format.sampleRate).format(frames)
@@ -390,7 +403,8 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         } else {
             ""
         }
-        note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + loudest + quiet + how + sides
+        note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + loudest + quiet + how + sides +
+            if (result.pauses.isEmpty()) "" else "\nوقفات: ${result.pauses.size} — هتلاقيها علامات في المحرر"
         failure?.let { AppLog.e("Record", "Ended early", it.cause) }
         AppLog.i("Record", "Recorded $frames frames")
     }

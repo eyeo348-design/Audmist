@@ -25,8 +25,11 @@ interface RecordSink : AutoCloseable {
     fun finish()
 }
 
-/** How a recording ended. What was recorded is kept also after a [failure]. */
-data class RecordResult(val frames: Long, val failure: AppError? = null)
+/**
+ * How a recording ended. What was recorded is kept also after a [failure].
+ * [pauses] are the frames where a pause joins what came before it to what came after.
+ */
+data class RecordResult(val frames: Long, val failure: AppError? = null, val pauses: List<Long> = emptyList())
 
 /** A 16-bit input never reaches 1.0: this near the top it has clipped. */
 const val CLIP_LEVEL = 0.999f
@@ -56,7 +59,8 @@ fun recordableSeconds(freeBytes: Long, format: AudioFormat, depth: BitDepth): Lo
  * thread of its own; the rest may be called from any other.
  *
  * While paused the input is still read and thrown away, so that resuming does
- * not start with sound from before.
+ * not start with sound from before. The block going into a pause fades out and
+ * the one coming out of it fades in (20 ms each): a hard join would click.
  */
 class Recorder(
     private val input: RecordInput,
@@ -83,6 +87,11 @@ class Recorder(
 
     @Volatile
     var frames = 0L
+        private set
+
+    /** How many joins a pause has made so far. */
+    @Volatile
+    var pauseCount = 0
         private set
 
     /** Nothing but zeros for a while: the system or another app holds the microphone. */
@@ -123,6 +132,8 @@ class Recorder(
         var failure: AppError? = null
         var unsynced = 0
         var zeros = 0L
+        var held = false
+        val pauses = ArrayList<Long>()
         try {
             input.start()
             while (!stopping) {
@@ -143,17 +154,35 @@ class Recorder(
                 val read = count / format.channels
                 zeros = if (loud == 0f) zeros + read else 0
                 silent = zeros >= SILENT_AFTER_SECONDS * format.sampleRate
-                if (paused || count == 0) continue
+                if (count == 0) continue
+                val pausing = paused
+                if (pausing && held) continue
                 if (loud >= CLIP_LEVEL) clipped = true
                 if (loud > highest) highest = loud
                 if (format.channels == 2 && !channelsDiffer) {
                     channelsDiffer = (0 until count - 1 step 2).any { block[it] != block[it + 1] }
                 }
                 if (!finerThan16Bit) finerThan16Bit = (0 until count).any { block[it] * 32768f % 1f != 0f }
+                var joins = false
+                if (pausing) {
+                    held = true
+                    // Nothing before it: there is nothing to join
+                    if (frames == 0L) continue
+                    fade(block, count, rising = false)
+                    joins = true
+                } else if (held) {
+                    held = false
+                    if (frames > 0) fade(block, count, rising = true)
+                }
                 sink.write(block, count)
                 frames += read
                 unsynced += read
-                if (unsynced >= format.sampleRate) {
+                if (joins) {
+                    pauses += frames
+                    pauseCount = pauses.size
+                }
+                // A pause may be long, and the app killed during it: all of it is on the disk
+                if (joins || unsynced >= format.sampleRate) {
                     unsynced = 0
                     sink.sync()
                     if (freeBytes() < LEAST_FREE_BYTES) {
@@ -176,6 +205,15 @@ class Recorder(
         } catch (e: Exception) {
             AppLog.e("Record", "Closing failed", e)
         }
-        return RecordResult(frames, failure)
+        // A pause that nothing followed joins nothing
+        return RecordResult(frames, failure, pauses.filter { it < frames })
+    }
+
+    private fun fade(block: FloatArray, count: Int, rising: Boolean) {
+        val length = count / format.channels
+        for (i in 0 until count) {
+            val at = i / format.channels
+            block[i] *= (if (rising) at else length - 1 - at).toFloat() / maxOf(length - 1, 1)
+        }
     }
 }
