@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import com.audmist.audio.codec.WavRecording
+import com.audmist.audio.codec.repairWav
 import com.audmist.core.AppLog
 import com.audmist.core.AudioFormat
 import com.audmist.core.BitDepth
@@ -22,6 +23,14 @@ import android.media.AudioFormat as AndroidFormat
 /** A new WAV file to record into. */
 fun createRecording(file: File, format: AudioFormat, depth: BitDepth = BitDepth.FLOAT32): Outcome<RecordSink> =
     outcomeOf { WavRecording(file, format, depth) }
+
+/** Gets back the end of a recording the app or the phone died in the middle of. Never on one being written. */
+fun repairRecording(file: File): Boolean = try {
+    repairWav(file)
+} catch (e: IOException) {
+    AppLog.e("Record", "Could not repair a recording", e)
+    false
+}
 
 /** Those of [RECORD_RATES] the phone says its microphone can be read at. Needs no permission. */
 fun microphoneRates(): List<Int> = RECORD_RATES.filter {

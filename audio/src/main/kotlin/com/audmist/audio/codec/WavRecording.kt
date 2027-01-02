@@ -43,7 +43,13 @@ internal class WavRecording(file: File, format: AudioFormat, private val depth: 
         writer.write(bytes)
     }
 
-    override fun sync() = writer.sync()
+    private var syncs = 0
+
+    override fun sync() {
+        writer.sync()
+        // Every few seconds all the way to the storage, for when the phone itself dies
+        if (++syncs % 5 == 0) out.channel.force(false)
+    }
 
     override fun finish() = writer.finish()
 

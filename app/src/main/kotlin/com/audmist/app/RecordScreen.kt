@@ -26,6 +26,7 @@ import android.widget.TextView
 import com.audmist.audio.createRecording
 import com.audmist.audio.microphoneRates
 import com.audmist.audio.phoneRate
+import com.audmist.audio.repairRecording
 import com.audmist.audio.openMicrophone
 import com.audmist.core.AppLog
 import com.audmist.core.CLIP_LEVEL
@@ -35,6 +36,7 @@ import com.audmist.core.InputLevel
 import com.audmist.core.RecordSink
 import com.audmist.core.Samples
 import com.audmist.core.AudioFormat
+import com.audmist.core.BehindSink
 import com.audmist.core.BitDepth
 import com.audmist.core.LITTLE_TIME_LEFT_SECONDS
 import com.audmist.core.durationText
@@ -79,6 +81,8 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     private val folder = File(activity.filesDir, "recordings")
 
     private var recorder: Recorder? = null
+    /** Writes the file of [recorder]. */
+    private var disk: BehindSink? = null
     private var recording = BitDepth.FLOAT32
     private var worker: Thread? = null
 
@@ -339,7 +343,10 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         val found = folder.listFiles()?.maxByOrNull { it.lastModified() }
         if (found != null) {
             last = found
-            note.text = "آخر تسجيل: ${found.nameWithoutExtension}"
+            // Nothing is recording yet, so a file that is not whole was left behind
+            val rescued = repairRecording(found)
+            note.text = "آخر تسجيل: ${found.nameWithoutExtension}" +
+                if (rescued) "\nكان اتقطع قبل ما يتقفل، واسترجعنا اللي فيه" else ""
         }
         showChoices()
         refresh(recording = false)
@@ -458,7 +465,11 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         estimatedAt = now
         val written = recordingBytes(current.frames, current.format, recording)
         val left = recordableSeconds(folder.usableSpace, current.format, recording, written)
-        estimate.text = "الملف ${sizeText(written)} · فاضل ${durationText(left)}" +
+        val waiting = disk?.waitingFrames ?: 0
+        // What would still be there if the app were killed this moment
+        val secured = Timebase(current.format.sampleRate).format(disk?.securedFrames ?: 0).substringBeforeLast('.')
+        estimate.text = "الملف ${sizeText(written)} · فاضل ${durationText(left)}\nمتأمّن على الموبايل لحد \u2066$secured\u2069" +
+            (if (waiting > 2L * current.format.sampleRate) "\nالتخزين بطيء — الصوت مستني في الذاكرة" else "") +
             if (left < LITTLE_TIME_LEFT_SECONDS) "\nالمساحة قربت تخلص" else ""
         estimate.setTextColor(if (left < LITTLE_TIME_LEFT_SECONDS) Palette.REMOVES else Palette.TEXT_DIM)
     }
@@ -590,7 +601,10 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         val opened = openMicrophone(activity, processed.isChecked, rate, channels).flatMap { input ->
             val sink = createRecording(file, input.format, depth)
             if (sink is Outcome.Failure) input.close()
-            sink.map { Recorder(input, it, longestRecording(input.format, depth)) { folder.usableSpace } }
+            sink.map { plain ->
+                val behind = BehindSink(plain, input.format.channels).also { disk = it }
+                Recorder(input, behind, longestRecording(input.format, depth)) { folder.usableSpace }
+            }
         }
         opened.fold(
             onSuccess = { made ->
