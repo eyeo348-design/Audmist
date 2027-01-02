@@ -1399,7 +1399,13 @@ class PlayTest(private val activity: Activity) {
         if (resultCode != Activity.RESULT_OK) return
         if (requestCode == PICK_TO_INSERT) insertFile(uri)
         if (requestCode == PICK_TO_FIND) relink(uri)
-        if (requestCode != PICK_FOR_PLAY) return
+        if (requestCode == PICK_FOR_PLAY) openFile(uri)
+    }
+
+    /** What is playing goes quiet, for the microphone not to hear it. */
+    fun hush() = remote.pause()
+
+    fun openFile(uri: Uri) {
         close()
         checkingSync = false
         val current = Opening().also { opening = it }
@@ -1417,7 +1423,8 @@ class PlayTest(private val activity: Activity) {
     /** The name of the file without its extension, to head the editor. */
     private fun showName(uri: Uri, owner: Opening) {
         thread(name = "file-name") {
-            val name = try {
+            // A file of the app's own has its name in its address
+            val name = if (uri.scheme == "file") uri.lastPathSegment ?: return@thread else try {
                 activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { if (it.moveToFirst()) it.getString(0) else null }
             } catch (e: Exception) {

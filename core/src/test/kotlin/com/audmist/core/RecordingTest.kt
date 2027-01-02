@@ -1,0 +1,102 @@
+package com.audmist.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RecordingTest {
+    private val format = AudioFormat(1_000, 1)
+
+    /** Hands out [levels] one block at a time, then stops the recorder. */
+    private class Script(override val format: AudioFormat, val levels: List<Float?>) : RecordInput {
+        lateinit var recorder: Recorder
+        var onBlock: (Int) -> Unit = {}
+        private var next = 0
+        var closed = false
+
+        override fun start() {}
+
+        override fun read(target: FloatArray): Int {
+            onBlock(next)
+            if (next >= levels.size) {
+                recorder.stop()
+                return 0
+            }
+            val level = levels[next++] ?: return -3
+            target.fill(level)
+            return target.size
+        }
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private class Kept : RecordSink {
+        var samples = 0
+        var syncs = 0
+        var finished = false
+        override fun write(samples: FloatArray, count: Int) {
+            this.samples += count
+        }
+
+        override fun sync() {
+            syncs++
+        }
+
+        override fun finish() {
+            finished = true
+        }
+
+        override fun close() {}
+    }
+
+    private fun record(levels: List<Float?>, free: Long = Long.MAX_VALUE, onBlock: (Recorder, Int) -> Unit = { _, _ -> }): Triple<Recorder, Kept, RecordResult> {
+        val input = Script(format, levels)
+        val sink = Kept()
+        val recorder = Recorder(input, sink) { free }
+        input.recorder = recorder
+        input.onBlock = { onBlock(recorder, it) }
+        val result = recorder.run()
+        assertTrue(sink.finished && input.closed)
+        return Triple(recorder, sink, result)
+    }
+
+    @Test
+    fun keepsEverythingAndSyncsEachSecond() {
+        // Blocks of 20 frames at this rate: 120 of them are 2.4 seconds
+        val (_, sink, result) = record(List(120) { 0.5f })
+        assertEquals(2_400L, result.frames)
+        assertEquals(2_400, sink.samples)
+        assertEquals(2, sink.syncs)
+        assertEquals(null, result.failure)
+    }
+
+    @Test
+    fun aPauseLeavesItsTimeOut() {
+        val (_, _, result) = record(List(10) { 0.5f }) { recorder, block -> recorder.paused = block in 3..5 }
+        assertEquals(140L, result.frames)
+    }
+
+    @Test
+    fun aFailingMicrophoneKeepsWhatWasRecorded() {
+        val (_, sink, result) = record(listOf(0.5f, 0.5f, null, 0.5f))
+        assertEquals(40, sink.samples)
+        assertTrue(result.failure is AppError.Io)
+    }
+
+    @Test
+    fun aFullPhoneStopsIt() {
+        val (_, _, result) = record(List(200) { 0.5f }, free = 1)
+        assertEquals(1_000L, result.frames)
+        assertTrue(result.failure is AppError.NoSpaceLeft)
+    }
+
+    @Test
+    fun noticesSilenceAndClipping() {
+        val (recorder, _, _) = record(listOf(1f) + List(110) { 0f })
+        assertTrue(recorder.silent && recorder.clipped)
+        assertEquals(1f, recorder.takePeaks()[0])
+        assertEquals(0f, recorder.takePeaks()[0])
+    }
+}

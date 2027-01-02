@@ -14,6 +14,7 @@ import com.audmist.ui.homeView
 class MainActivity : Activity() {
     private var decodeTest: DecodeTest? = null
     private var playTest: PlayTest? = null
+    private var recordTest: RecordTest? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,12 +29,15 @@ class MainActivity : Activity() {
         if (BuildConfig.DEBUG) {
             val test = DecodeTest(this).also { decodeTest = it }
             val player = PlayTest(this).also { playTest = it }
+            val recorder = RecordTest(this, player).also { recordTest = it }
             layout.addView(AdaptiveColumns(this).apply {
                 addView(test.button)
                 addView(test.formatsButton)
                 addView(player.button)
                 addView(player.syncButton)
+                addView(recorder.button)
             })
+            layout.addView(recorder.panel)
             layout.addView(test.progress)
             layout.addView(player.panel)
             layout.addView(test.result)
@@ -86,6 +90,11 @@ class MainActivity : Activity() {
         playTest?.onResult(requestCode, resultCode, data)
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        recordTest?.onPermission(requestCode, grantResults)
+    }
+
     override fun onStart() {
         super.onStart()
         playTest?.onStart()
@@ -93,12 +102,14 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        recordTest?.onStop()
         playTest?.onStop()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         playTest?.noteEdits("Screen destroyed")
+        recordTest?.close()
         playTest?.close()
         decodeTest?.close()
     }

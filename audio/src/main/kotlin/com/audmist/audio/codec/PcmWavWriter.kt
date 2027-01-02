@@ -51,6 +51,15 @@ internal class PcmWavWriter(
         writeHeader()
     }
 
+    /** Writes the sizes of what there is, so that an unfinished file still opens. */
+    fun sync() {
+        flush()
+        val end = channel.position()
+        channel.position(0)
+        writeHeader()
+        channel.position(end)
+    }
+
     private fun flush() {
         pending.flip()
         while (pending.hasRemaining()) onDisk += channel.write(pending)
