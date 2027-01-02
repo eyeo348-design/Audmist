@@ -51,6 +51,9 @@ class ScreensTest {
         // 6.5 inches, 720 by 1600: the phone the app is made on
         "w360dp-h800dp-port-xhdpi",
         "w800dp-h360dp-land-xhdpi",
+        // The smallest a phone of Android 8, our oldest, may have
+        "w320dp-h426dp-port-xhdpi",
+        "w426dp-h320dp-land-xhdpi",
     )
 
     private val problems = ArrayList<String>()
@@ -97,7 +100,7 @@ class ScreensTest {
 
     /** Draws the screen and prints it, to be looked at from the log of the build. */
     private fun shot(screen: String, root: View) {
-        if ("h800dp" !in screen && "w800dp" !in screen) return
+        if ("h426dp" !in screen && "w426dp" !in screen) return
         if (root.width <= 0 || root.height <= 0) return
         val whole = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(whole)
