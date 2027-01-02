@@ -107,6 +107,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        recordScreen?.onStart()
         playTest?.onStart()
     }
 

@@ -1,6 +1,8 @@
 package com.audmist.app
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
 import com.audmist.ui.RecordWaveView
 import android.window.OnBackInvokedDispatcher
 import android.window.OnBackInvokedCallback
@@ -63,6 +65,7 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 private const val METER_MILLIS = 50L
+private const val ASK_TO_NOTIFY = 11
 
 /** Where the sound goes while the microphone is only being tried. */
 private object Discarded : RecordSink {
@@ -80,11 +83,9 @@ private object Discarded : RecordSink {
 class RecordScreen(private val activity: Activity, private val player: PlayTest) {
     private val folder = File(activity.filesDir, "recordings")
 
-    private var recorder: Recorder? = null
-    /** Writes the file of [recorder]. */
-    private var disk: BehindSink? = null
+    private val recorder get() = RecordingSession.take?.recorder
     private var recording = BitDepth.FLOAT32
-    private var worker: Thread? = null
+    private var interruptionsSeen = 0
 
     /** The one just made, or found from before. */
     private var last: File? = null
@@ -168,7 +169,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
             shape = GradientDrawable.OVAL
             setColor(Palette.CLIPPED)
         }
-        setOnClickListener { if (recorder == null) record() else recorder?.stop() }
+        setOnClickListener { if (recorder == null) record() else RecordingSession.stop() }
     }
     private val openInEditor = button("افتحه في المحرر") {
         val file = last ?: return@button
@@ -304,7 +305,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
             // A stray swipe must not end a recording
             AlertDialog.Builder(activity)
                 .setTitle("التسجيل لسه شغال")
-                .setPositiveButton("إنهاء وحفظ") { _, _ -> recorder?.stop() }
+                .setPositiveButton("إنهاء وحفظ") { _, _ -> RecordingSession.stop() }
                 .setNegativeButton("كمّل التسجيل", null)
                 .show()
         }
@@ -338,18 +339,46 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
     }
 
+    private val onEnded: (RecordingSession.Ended) -> Unit = { ended(it) }
+
     init {
-        // Also one that the app was killed in the middle of
-        val found = folder.listFiles()?.maxByOrNull { it.lastModified() }
+        RecordingSession.listener = onEnded
+        val active = RecordingSession.take
+        // Whole or not, what was left behind: never the one still being written
+        val left = folder.listFiles().orEmpty().filter { it != active?.file }
+        val rescued = left.count { repairRecording(it) }
+        val found = left.maxByOrNull { it.lastModified() }
         if (found != null) {
             last = found
-            // Nothing is recording yet, so a file that is not whole was left behind
-            val rescued = repairRecording(found)
-            note.text = "آخر تسجيل: ${found.nameWithoutExtension}" +
-                if (rescued) "\nكان اتقطع قبل ما يتقفل، واسترجعنا اللي فيه" else ""
+            note.text = "آخر تسجيل: ${found.nameWithoutExtension}" + when (rescued) {
+                0 -> ""
+                1 -> "\nفي تسجيل اتقطع قبل ما يتقفل، واسترجعنا اللي فيه"
+                else -> "\nاسترجعنا $rescued تسجيلات كانت اتقطعت"
+            }
         }
         showChoices()
         refresh(recording = false)
+        if (active != null) {
+            // The screen was thrown away and made again while recording went on
+            recording = active.depth
+            follow(active.recorder)
+            label(pause, if (active.recorder.paused) "كمّل" else "إيقاف مؤقت", if (active.recorder.paused) TransportIcon.Sign.PLAY else TransportIcon.Sign.PAUSE)
+            open()
+        } else {
+            RecordingSession.ended?.takeIf { it.take.file.exists() }?.let { ended(it) }
+        }
+    }
+
+    /** Shows [current] as it goes. */
+    private fun follow(current: Recorder) {
+        startMeter()
+        marked = current.pauseCount
+        interruptionsSeen = current.interruptions
+        estimate.text = ""
+        estimatedAt = 0
+        refresh(recording = true)
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        view.post(tick)
     }
 
     private fun button(label: String, action: () -> Unit) = Button(activity).apply {
@@ -412,15 +441,24 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     }
 
     private fun show(current: Recorder) {
+        val held = current.paused || current.interrupted
         status.text = Timebase(current.format.sampleRate).format(current.frames)
-        status.setTextColor(if (current.paused) Palette.TEXT_DIM else Palette.REMOVES)
+        status.setTextColor(if (held) Palette.TEXT_DIM else Palette.REMOVES)
+        // The notification pauses too: the button follows the recorder
+        val word = if (current.paused) "كمّل" else "إيقاف مؤقت"
+        if (pause.text.toString() != word) {
+            label(pause, word, if (current.paused) TransportIcon.Sign.PLAY else TransportIcon.Sign.PAUSE)
+        }
         // A stopped clock blinks, as on a recorder: not to be taken for a running one
-        status.alpha = if (current.paused && SystemClock.elapsedRealtime() / 600 % 2 == 1L) 0.3f else 1f
+        status.alpha = if (held && SystemClock.elapsedRealtime() / 600 % 2 == 1L) 0.3f else 1f
         note.text = when {
+            current.interrupted -> "الميكروفون مشغول (مكالمة أو تطبيق تاني)\nالتسجيل مستني وهيكمّل لوحده"
             current.silent -> "مفيش أي صوت داخل: ممكن مكالمة أو تطبيق تاني، أو الميكروفون مقفول من الإعدادات السريعة"
             current.paused -> "متوقف مؤقتًا — مفيش حاجة بتتسجل" +
                 if (current.pauseCount == 0) "" else " · وقفة ${current.pauseCount}"
             current.clipped -> "الصوت تشبّع: ابعد الموبايل شوية"
+            RecordingSession.protected -> "بيسجل… تقدر تقفل الشاشة أو تخرج من التطبيق" +
+                if (current.interruptions == 0) "" else "\nاتقطع ${current.interruptions} مرة ورجع: مكانها علامة في المحرر"
             else -> "بيسجل… متخرجش من التطبيق"
         } + "\n${kind(current)}" +
             (if (current.format.sampleRate == rate) "" else "\nالميكروفون ما قبلش \u2066$rate Hz\u2069") +
@@ -438,7 +476,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
 
     private fun showLevel(from: Recorder) {
         val peaks = from.takePeaks()
-        if (!from.paused) wave.add(peaks.maxOrNull() ?: 0f)
+        if (!from.paused && !from.interrupted) wave.add(peaks.maxOrNull() ?: 0f)
         // Clipping of the input is a little under the top of the meter's scale
         meter.show(FloatArray(peaks.size) { if (peaks[it] >= CLIP_LEVEL) 1f else peaks[it] })
         val level = advisor.feed(peaks.maxOrNull() ?: 0f, SystemClock.elapsedRealtime())
@@ -465,6 +503,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         estimatedAt = now
         val written = recordingBytes(current.frames, current.format, recording)
         val left = recordableSeconds(folder.usableSpace, current.format, recording, written)
+        val disk = RecordingSession.take?.disk
         val waiting = disk?.waitingFrames ?: 0
         // What would still be there if the app were killed this moment
         val secured = Timebase(current.format.sampleRate).format(disk?.securedFrames ?: 0).substringBeforeLast('.')
@@ -602,26 +641,18 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
             val sink = createRecording(file, input.format, depth)
             if (sink is Outcome.Failure) input.close()
             sink.map { plain ->
-                val behind = BehindSink(plain, input.format.channels).also { disk = it }
-                Recorder(input, behind, longestRecording(input.format, depth)) { folder.usableSpace }
+                val behind = BehindSink(plain, input.format.channels)
+                val made = Recorder(input, behind, longestRecording(input.format, depth)) { folder.usableSpace }
+                RecordingSession.Take(file, made, behind, depth)
             }
         }
         opened.fold(
-            onSuccess = { made ->
-                recorder = made
+            onSuccess = { take ->
                 recording = depth
-                startMeter()
-                estimate.text = ""
-                estimatedAt = 0
+                RecordingSession.start(activity, take)
                 label(pause, "إيقاف مؤقت", TransportIcon.Sign.PAUSE)
-                refresh(recording = true)
-                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                worker = thread(name = "record") {
-                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
-                    val result = made.run()
-                    activity.runOnUiThread { ended(file, made, result) }
-                }
-                view.post(tick)
+                follow(take.recorder)
+                askToNotify()
             },
             onFailure = {
                 AppLog.e("Record", "Could not start", it.cause)
@@ -630,28 +661,33 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         )
     }
 
+    /** Without it the recording goes on, but its notification is not seen. Asked once. */
+    private fun askToNotify() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (choices.getBoolean("askedToNotify", false)) return
+        if (activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        choices.edit().putBoolean("askedToNotify", true).apply()
+        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_TO_NOTIFY)
+    }
+
     /** As Audacity heads a track: rate, channel and sample format of the file. */
     private fun kind(current: Recorder) = "\u2066${current.format.sampleRate} Hz · ${named(current.format.channels)} · ${recording.label}\u2069"
 
     private fun togglePause() {
-        val current = recorder ?: return
-        current.paused = !current.paused
-        if (current.paused) {
-            label(pause, "كمّل", TransportIcon.Sign.PLAY)
-        } else {
-            label(pause, "إيقاف مؤقت", TransportIcon.Sign.PAUSE)
-        }
+        RecordingSession.togglePause()
+        recorder?.let { show(it) }
     }
 
-    private fun ended(file: File, current: Recorder, result: RecordResult) {
+    private fun ended(done: RecordingSession.Ended) {
+        val current = done.take.recorder
+        val file = done.take.file
+        val result = done.result
         val frames = result.frames
         val failure = result.failure
-        recorder = null
-        worker = null
+        recording = done.take.depth
+        view.removeCallbacks(tick)
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (frames == 0L) {
-            file.delete()
-        } else {
+        if (frames > 0) {
             last = file
             lastPauses = result.pauses
         }
@@ -681,8 +717,6 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
         note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + loudest + quiet + how + sides +
             if (result.pauses.isEmpty()) "" else "\nوقفات: ${result.pauses.size} — هتلاقيها علامات في المحرر"
-        failure?.let { AppLog.e("Record", "Ended early", it.cause) }
-        AppLog.i("Record", "Recorded $frames frames")
     }
 
     private fun askToDelete() {
@@ -702,16 +736,30 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         note.text = "اتمسح"
     }
 
-    /** Recording behind other apps needs a service of its own, not made yet: leaving saves it. */
-    fun onStop() {
-        stopMonitor()
-        recorder?.stop()
+    fun onStart() {
+        val current = recorder ?: return
+        view.removeCallbacks(tick)
+        view.post(tick)
+        show(current)
     }
 
+    fun onStop() {
+        stopMonitor()
+        // Nothing to draw for, unseen. Without the service leaving ends it, and saves
+        view.removeCallbacks(tick)
+        if (!RecordingSession.protected) RecordingSession.stop()
+    }
+
+    /** The screen goes; a protected recording does not. */
     fun close() {
         stopMonitor()
-        recorder?.stop()
-        // A moment for the file to be closed whole
-        worker?.join(500)
+        view.removeCallbacks(tick)
+        if (RecordingSession.listener === onEnded) RecordingSession.listener = null
+        if (!RecordingSession.protected) {
+            val worker = RecordingSession.take?.worker
+            RecordingSession.stop()
+            // A moment for the file to be closed whole
+            worker?.join(500)
+        }
     }
 }

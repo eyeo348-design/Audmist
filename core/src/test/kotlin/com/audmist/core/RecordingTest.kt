@@ -14,6 +14,7 @@ class RecordingTest {
         var onBlock: (Int) -> Unit = {}
         private var next = 0
         var closed = false
+        override var interrupted = false
         /** Added to the right channel of a stereo input. */
         var right = 0f
 
@@ -182,5 +183,20 @@ class RecordingTest {
         assertTrue(recorder.silent && recorder.clipped)
         assertEquals(1f, recorder.takePeaks()[0])
         assertEquals(0f, recorder.takePeaks()[0])
+    }
+
+    @Test
+    fun aTakenMicrophoneIsWaitedFor() {
+        val levels = listOf<Float?>(0.5f, 0f, 0f, 0.5f)
+        val input = Script(format, levels)
+        val sink = Kept()
+        val recorder = Recorder(input, sink) { Long.MAX_VALUE }
+        input.recorder = recorder
+        input.onBlock = { input.interrupted = it == 1 || it == 2 }
+        val result = recorder.run()
+        // Of the silence only the block that fades into the join is kept
+        assertEquals(3 * 20L, result.frames)
+        assertEquals(listOf(2 * 20L), result.pauses)
+        assertEquals(1, recorder.interruptions)
     }
 }

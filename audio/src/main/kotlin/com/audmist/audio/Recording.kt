@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import com.audmist.audio.codec.WavRecording
 import com.audmist.audio.codec.repairWav
 import com.audmist.core.AppLog
@@ -70,7 +71,8 @@ fun openMicrophone(
         try {
             val record = create(source, rate, encoding, count) ?: continue
             AppLog.i("Record", "Microphone: source $source, $rate Hz, encoding $encoding, $count channels")
-            return@outcomeOf MicInput(record, AudioFormat(rate, count), encoding)
+            val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            return@outcomeOf MicInput(record, AudioFormat(rate, count), encoding, manager)
         } catch (e: UnsupportedOperationException) {
             refusal = e
         } catch (e: IllegalArgumentException) {
@@ -103,8 +105,13 @@ private class MicInput(
     private val record: AudioRecord,
     override val format: AudioFormat,
     private val encoding: Int,
+    private val manager: AudioManager,
 ) : RecordInput {
     private var shorts = ShortArray(0)
+    private var reads = 0
+
+    override var interrupted = false
+        private set
 
     override val isFloat = encoding == AndroidFormat.ENCODING_PCM_FLOAT
 
@@ -114,7 +121,19 @@ private class MicInput(
         if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IOException("The microphone is busy")
     }
 
+    /**
+     * From Android 10 the system says when it feeds this recording silence.
+     * Before that, only a call can be told by the mode of the phone.
+     */
+    private fun silenced() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        record.activeRecordingConfiguration?.isClientSilenced == true
+    } else {
+        manager.mode == AudioManager.MODE_IN_CALL || manager.mode == AudioManager.MODE_IN_COMMUNICATION
+    }
+
     override fun read(target: FloatArray): Int {
+        // Each ask goes to the system: five a second are enough
+        if (reads++ % 10 == 0) interrupted = silenced()
         if (isFloat) {
             return record.read(target, 0, target.size, AudioRecord.READ_BLOCKING)
         }

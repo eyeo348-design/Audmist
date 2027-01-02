@@ -11,6 +11,9 @@ interface RecordInput : AutoCloseable {
 
     fun start()
 
+    /** The system has the microphone for something else, as a call. Asked between reads. */
+    val interrupted: Boolean get() = false
+
     /** Fills [target] with interleaved samples and waits for them. Negative means the input failed. */
     fun read(target: FloatArray): Int
 }
@@ -135,6 +138,16 @@ class Recorder(
     var frames = 0L
         private set
 
+    /** The input is taken away: held as by a pause, until it is given back. */
+    @Volatile
+    var interrupted = false
+        private set
+
+    /** How many times that has happened. */
+    @Volatile
+    var interruptions = 0
+        private set
+
     /** How many joins a pause has made so far. */
     @Volatile
     var pauseCount = 0
@@ -206,7 +219,10 @@ class Recorder(
                     full = true
                     break
                 }
-                val pausing = paused
+                val away = input.interrupted
+                if (away && !interrupted) interruptions++
+                interrupted = away
+                val pausing = paused || away
                 if (pausing && held) continue
                 if (loud >= CLIP_LEVEL) clipped = true
                 if (loud > highest) highest = loud
