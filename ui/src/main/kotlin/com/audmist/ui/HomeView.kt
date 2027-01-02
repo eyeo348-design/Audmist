@@ -8,6 +8,8 @@ import com.audmist.core.AppInfo
 
 fun homeView(context: Context, buildInfo: String): View = TextView(context).apply {
     text = "${AppInfo.NAME}\n$buildInfo"
-    textSize = Type.HEADLINE
+    // Which build this is: to be found when asked for, not to take the screen
+    textSize = Type.CAPTION
+    setTextColor(Palette.TEXT_DIM)
     gravity = Gravity.CENTER
 }

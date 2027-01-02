@@ -17,9 +17,9 @@ enum class PresetGroup(val title: String) {
 /** [seconds] is the length of a piece that is cut out; 0 for one that cuts nothing. */
 enum class Preset(val group: PresetGroup, val title: String, val detail: String, val seconds: Int = 0) {
     LOUDEST(PresetGroup.LEVEL, "أعلى صوت", "من غير تشويه"),
-    LOUDER(PresetGroup.LEVEL, "ارفع شوية", "لحد 3 dB"),
-    QUIETER(PresetGroup.LEVEL, "وطّي شوية", "−6 dB"),
-    BACKGROUND(PresetGroup.LEVEL, "صوت خلفية", "−15 dB تحت الكلام"),
+    LOUDER(PresetGroup.LEVEL, "ارفع شوية", "لحد \u20663 dB\u2069"),
+    QUIETER(PresetGroup.LEVEL, "وطّي شوية", "\u2066−6 dB\u2069"),
+    BACKGROUND(PresetGroup.LEVEL, "صوت خلفية", "\u2066−15 dB\u2069 تحت الكلام"),
     SMOOTH(PresetGroup.EDGES, "دخول وخروج ناعم", "ثانيتين من كل ناحية"),
     LONG_END(PresetGroup.EDGES, "نهاية طويلة", "يختفي في 5 ثواني"),
     NO_CLICKS(PresetGroup.EDGES, "منع الطقة", "تنعيم خفيف للطرفين"),

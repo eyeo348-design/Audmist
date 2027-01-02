@@ -473,7 +473,7 @@ class PlayTest(private val activity: Activity) {
         fun nudge(name: String, frames: () -> Long) = SheetTool(name, stays = true) { controller?.skip(frames()) }
         val sections = mutableListOf(
             SheetSection("التعديلات", listOf(
-                SheetTool("📜 سجل التعديلات") { showHistory() },
+                SheetTool("سجل التعديلات") { showHistory() },
                 SheetTool("${mark(cleanCuts.isChecked)}قص عند الصفر") { cleanCuts.isChecked = !cleanCuts.isChecked },
             )),
             SheetSection("التحديد", listOf(
@@ -483,19 +483,19 @@ class PlayTest(private val activity: Activity) {
                 SheetTool("حوافه على الصفر") { snapToZero() },
             )),
             SheetSection("العلامات", listOf(
-                SheetTool("📑 قائمة العلامات") { showMarkers() },
+                SheetTool("قائمة العلامات") { showMarkers() },
             )),
             SheetSection("تحريك دقيق", listOf(
                 SheetTool("اذهب إلى وقت…") { askForPosition() },
                 nudge("−10ms") { -timebase.framesAt(0.01) },
                 nudge("+10ms") { timebase.framesAt(0.01) },
-                nudge("−1 عينة") { -1L },
-                nudge("+1 عينة") { 1L },
+                nudge("\u2066−1\u2069 عينة") { -1L },
+                nudge("\u2066+1\u2069 عينة") { 1L },
             )),
             SheetSection("العرض والملف", listOf(
                 SheetTool("${mark(timeline.inDecibels)}الموجة بالديسيبل") { toggleDecibels() },
-                SheetTool("🔒 فحص الملف الأصلي") { checkOriginals() },
-                SheetTool("👆 دليل الإيماءات") { showGestures() },
+                SheetTool("فحص الملف الأصلي") { checkOriginals() },
+                SheetTool("دليل الإيماءات") { showGestures() },
             )),
         )
         // The page of tests is the upright one

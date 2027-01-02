@@ -248,12 +248,13 @@ class EditorLayout(
             })
         } else {
             top.addView(button(back), LinearLayout.LayoutParams(dp(52), WRAP))
-            top.addView(name, share(3.4f))
-            top.addView(selectionSlot, share(1.8f))
+            // What is selected gets as much room as the name: the buttons need no more than a finger
+            top.addView(name, share(1f))
+            top.addView(selectionSlot, share(1f))
             top.addView(compareButton, LinearLayout.LayoutParams(dp(52), WRAP))
-            top.addView(redoSlot, share(1.2f))
-            top.addView(undoSlot, share(1.2f))
-            top.addView(exportButton, share(1f))
+            top.addView(redoSlot, LinearLayout.LayoutParams(dp(52), WRAP))
+            top.addView(undoSlot, LinearLayout.LayoutParams(dp(52), WRAP))
+            top.addView(exportButton, LinearLayout.LayoutParams(dp(48), WRAP))
             top.addView(button(more), LinearLayout.LayoutParams(dp(48), WRAP))
 
             addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
