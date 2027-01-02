@@ -7,6 +7,10 @@ import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Looper
 import android.view.View
+import com.audmist.audio.createRecording
+import com.audmist.core.AudioFormat
+import com.audmist.core.Outcome
+import java.io.File
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.HorizontalScrollView
@@ -78,6 +82,7 @@ class ScreensTest {
             editor(phone)
             waiting(phone)
             microphone(phone)
+            library(phone)
         }
         assertTrue("LAYOUT ${problems.size} problems\n" + problems.joinToString("\n") { "LAYOUT $it" }, problems.isEmpty())
     }
@@ -116,6 +121,36 @@ class ScreensTest {
         idle()
         check(activity, "$phone recording")
         controller.pause().stop().destroy()
+    }
+
+    /** The list of recordings: empty, full, one opened, several picked. */
+    private fun library(phone: String) {
+        val folder = File(RuntimeEnvironment.getApplication().filesDir, "recordings")
+        folder.deleteRecursively()
+        show<MainActivity>("$phone library") { activity ->
+            click(activity, "تسجيلاتي")
+            check(activity, "$phone empty library")
+            click(activity, "رجوع")
+            folder.mkdirs()
+            for (i in 1..8) {
+                val name = if (i == 8) "تسجيل اسمه طويل جدًا عشان نشوف هيتقص ازاي في القائمة 2027-01-02" else "تسجيل $i"
+                val sink = (createRecording(File(folder, "$name.wav"), AudioFormat(8_000, 2)) as Outcome.Success).value
+                sink.write(FloatArray(16_000) { 0.2f }, 16_000)
+                sink.finish()
+                sink.close()
+            }
+            click(activity, "تسجيلاتي")
+            check(activity, "$phone full library")
+            fun titles() = everything(activity.window.decorView).filterIsInstance<TextView>()
+                .filter { it.text.startsWith("تسجيل ") }.toList()
+            (titles().first().parent as View).performClick()
+            idle()
+            check(activity, "$phone library with one opened")
+            (titles().last().parent as View).performLongClick()
+            idle()
+            check(activity, "$phone library with one picked")
+        }
+        folder.deleteRecursively()
     }
 
     /** The card before a file can be heard, and what it says when it cannot be. */

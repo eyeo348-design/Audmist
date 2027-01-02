@@ -40,7 +40,7 @@ class RecoveryTest {
         val sink = (createRecording(file, format) as Outcome.Success).value
         sink.write(FloatArray(8_000) { 0.25f }, 8_000)
         sink.sync()
-        RecordingSession.journal(app).begin(file.name, format)
+        RecordingFiles(app).journal.begin(file.name, format)
 
         open()
         assertNotNull(ShadowAlertDialog.getLatestAlertDialog())
@@ -57,13 +57,26 @@ class RecoveryTest {
     }
 
     @Test
+    fun renamingKeepsTheMarkers() {
+        val files = RecordingFiles(app)
+        val file = File(files.folder.also { it.mkdirs() }, "old.wav").apply { writeText("x") }
+        files.journal.begin(file.name, AudioFormat(8_000, 1))
+        files.journal.mark(file.name, 4_000)
+        val renamed = files.rename(file, "new")!!
+        assertEquals(listOf(4_000L), files.marks(renamed))
+        assertNull(files.journal.read(file.name))
+        assertTrue(files.delete(renamed))
+        assertEquals(emptyList<Long>(), files.marks(renamed))
+    }
+
+    @Test
     fun aRecordingKilledBeforeAnySoundIsCleared() {
         val file = File(app.filesDir, "recordings/empty.wav").also { it.parentFile!!.mkdirs() }
         (createRecording(file, AudioFormat(8_000, 1)) as Outcome.Success).value.close()
-        RecordingSession.journal(app).begin(file.name, AudioFormat(8_000, 1))
+        RecordingFiles(app).journal.begin(file.name, AudioFormat(8_000, 1))
         open()
         assertFalse(file.exists())
         assertNull(ShadowAlertDialog.getLatestAlertDialog())
-        assertEquals(null, RecordingSession.journal(app).read(file.name))
+        assertEquals(null, RecordingFiles(app).journal.read(file.name))
     }
 }

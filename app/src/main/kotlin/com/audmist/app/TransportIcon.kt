@@ -22,7 +22,7 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
         SELECT_ALL, CLOSE, CUT, COPY, PASTE, DELETE, CROP, SILENCE, GAIN, FADE_IN, FADE_OUT,
         ADD_FILE, ADD_SILENCE, TRIM_START, TRIM_END, MARKERS, DRAG_SELECT,
         BACK, EXPORT, MORE, ZOOM_IN, ZOOM_OUT, ZOOM_ALL, ZOOM_SELECTION, PRESETS,
-        RECORD, STOP, MIC, SETTINGS,
+        RECORD, STOP, MIC, SETTINGS, LIST,
     }
 
     override fun getIntrinsicWidth() = (24 * density).toInt()
@@ -48,6 +48,13 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
                 stroke()
                 canvas.drawArc(RectF(5f, 5f, 19f, 18f), 0f, 180f, false, paint)
                 lines(canvas, 12f, 18f, 12f, 21f, 8f, 21.5f, 16f, 21.5f)
+            }
+            // Lines with a dot at the head of each, on the right where Arabic starts
+            Sign.LIST -> {
+                stroke()
+                lines(canvas, 3f, 6f, 15f, 6f, 3f, 12f, 15f, 12f, 3f, 18f, 15f, 18f)
+                paint.style = Paint.Style.FILL
+                for (y in listOf(6f, 12f, 18f)) canvas.drawCircle(20f, y, 1.8f, paint)
             }
             // Three sliders
             Sign.SETTINGS -> {

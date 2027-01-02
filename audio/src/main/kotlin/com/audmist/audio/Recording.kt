@@ -8,7 +8,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import com.audmist.audio.codec.WavRecording
 import com.audmist.audio.codec.repairWav
-import com.audmist.audio.codec.wavFrames
+import com.audmist.audio.codec.wavHeader
 import com.audmist.core.AppLog
 import com.audmist.core.AudioFormat
 import com.audmist.core.BitDepth
@@ -16,6 +16,7 @@ import com.audmist.core.RECORD_RATES
 import com.audmist.core.Outcome
 import com.audmist.core.RecordInput
 import com.audmist.core.RecordSink
+import com.audmist.core.RecordingHeader
 import com.audmist.core.Samples
 import com.audmist.core.outcomeOf
 import java.io.File
@@ -34,9 +35,9 @@ fun repairRecording(file: File): Boolean = try {
     false
 }
 
-/** The frames a recording of this app holds, by its header; null when it cannot be read. */
-fun recordingLength(file: File): Long? = try {
-    wavFrames(file)
+/** What the header of a recording of this app tells; null when it cannot be read. */
+fun recordingHeader(file: File): RecordingHeader? = try {
+    wavHeader(file)
 } catch (e: IOException) {
     AppLog.e("Record", "Could not read a recording", e)
     null

@@ -29,7 +29,7 @@ import com.audmist.audio.createRecording
 import com.audmist.audio.microphoneRates
 import com.audmist.audio.phoneRate
 import com.audmist.audio.repairRecording
-import com.audmist.audio.recordingLength
+import com.audmist.audio.recordingHeader
 import com.audmist.audio.openMicrophone
 import com.audmist.core.AppLog
 import com.audmist.core.CLIP_LEVEL
@@ -84,7 +84,11 @@ private object Discarded : RecordSink {
  * Upright the buttons are at the foot; on its side in a column under the right thumb.
  */
 class RecordScreen(private val activity: Activity, private val player: PlayTest) {
-    private val folder = File(activity.filesDir, "recordings")
+    private val files = RecordingFiles(activity)
+    private val folder = files.folder
+
+    /** Opens the list of all recordings. */
+    var showLibrary: () -> Unit = {}
 
     private val recorder get() = RecordingSession.take?.recorder
     private var recording = BitDepth.FLOAT32
@@ -92,8 +96,6 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
 
     /** The one just made, or found from before. */
     private var last: File? = null
-    /** Where [last] was paused, while the app has not been closed since. */
-    private var lastPauses: List<Long> = emptyList()
 
     private val density = activity.resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).toInt()
@@ -177,12 +179,14 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     private val openInEditor = button("افتحه في المحرر") {
         val file = last ?: return@button
         hide()
-        player.openFile(Uri.fromFile(file), lastPauses)
+        player.openFile(Uri.fromFile(file), files.marks(file))
     }
     private val delete = button("امسح التسجيل") { askToDelete() }
     private val permission: MicPermission by lazy { MicPermission(activity) { afterPermission() } }
     private val quality = button("") { showSettings() }
     private val settingsButton = iconButton("إعدادات التسجيل", TransportIcon.Sign.SETTINGS) { showSettings() }
+
+    private val libraryButton = iconButton("تسجيلاتي", TransportIcon.Sign.LIST) { showLibrary() }
 
     private val settings = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -237,6 +241,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
                 typeface = Type.STRONG
                 setPadding(dp(8), 0, dp(8), 0)
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(libraryButton, LinearLayout.LayoutParams(dp(52), dp(48)))
             addView(settingsButton, LinearLayout.LayoutParams(dp(52), dp(48)))
         })
         addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -278,7 +283,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
     }
 
-    private fun open() {
+    fun open() {
         view.visibility = View.VISIBLE
         arrange()
         showChoices()
@@ -290,7 +295,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
     }
 
-    private fun hide() {
+    fun hide() {
         stopMonitor()
         view.visibility = View.GONE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -342,8 +347,6 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
     }
 
-    private val journal = RecordingSession.journal(activity)
-
     private val onEnded: (RecordingSession.Ended) -> Unit = { ended(it) }
 
     init {
@@ -353,19 +356,17 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         val cut = ArrayList<File>()
         for (file in folder.listFiles().orEmpty().filter { it != active?.file }) {
             val mended = repairRecording(file)
-            if (!mended && journal.read(file.name) == null) continue
+            if (!mended && files.journal.read(file.name) == null) continue
             if (file.length() > EMPTY_RECORDING_BYTES) {
                 cut += file
             } else {
                 // Killed before any sound got to it
-                file.delete()
-                journal.done(file.name)
+                files.delete(file)
             }
         }
         val found = folder.listFiles().orEmpty().filter { it != active?.file }.maxByOrNull { it.lastModified() }
         if (found != null) {
             last = found
-            lastPauses = journal.read(found.name)?.marks.orEmpty()
             note.text = "آخر تسجيل: ${found.nameWithoutExtension}" +
                 if (found in cut) "\nكان اتقطع قبل ما يتقفل، واسترجعنا اللي فيه" else ""
         }
@@ -402,13 +403,10 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     private fun offer(cut: List<File>) {
         val file = cut.firstOrNull() ?: return
         val rest = cut.drop(1)
-        val entry = journal.read(file.name)
-        val marks = entry?.marks.orEmpty()
-        val length = entry?.format?.let { format ->
-            // The note does not say the depth: the header of the file does not lie after the repair
-            recordingLength(file)?.let { "المدة ${Timebase(format.sampleRate).format(it)} · " }
-        }.orEmpty()
-        fun decided() = journal.done(file.name)
+        val marks = files.marks(file)
+        val length = recordingHeader(file)
+            ?.let { "المدة ${Timebase(it.format.sampleRate).format(it.frames)} · " }.orEmpty()
+        fun decided() = files.settle(file)
         AlertDialog.Builder(activity)
             .setTitle("تسجيل اتقطع ورجّعناه")
             .setMessage(
@@ -430,8 +428,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
                     .setTitle("تمسحه نهائي؟")
                     .setMessage(file.nameWithoutExtension)
                     .setPositiveButton("امسح") { _, _ ->
-                        decided()
-                        if (file == last) delete() else file.delete()
+                        if (file == last) delete() else files.delete(file)
                         offer(rest)
                     }
                     .setNegativeButton("رجوع") { _, _ -> offer(cut) }
@@ -488,6 +485,8 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         settingsButton.isEnabled = !recording
         settingsButton.alpha = if (recording) 0.4f else 1f
         quality.isEnabled = !recording
+        libraryButton.isEnabled = !recording
+        libraryButton.alpha = settingsButton.alpha
         main.contentDescription = if (recording) "إنهاء وحفظ" else "ابدأ التسجيل"
         main.foreground = TransportIcon(
             if (recording) TransportIcon.Sign.STOP else TransportIcon.Sign.RECORD, Palette.TEXT, density * 1.5f,
@@ -748,10 +747,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         recording = done.take.depth
         view.removeCallbacks(tick)
         activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (frames > 0) {
-            last = file
-            lastPauses = result.pauses
-        }
+        if (frames > 0) last = file
         status.alpha = 1f
         refresh(recording = false)
         showChoices()
@@ -790,11 +786,20 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     }
 
     private fun delete() {
-        last?.delete()
+        last?.let { files.delete(it) }
         last = null
         refresh(recording = false)
         showChoices()
         note.text = "اتمسح"
+    }
+
+    /** The list may have renamed or deleted what is shown here. */
+    fun reload() {
+        if (recorder != null) return
+        last = files.all().firstOrNull()
+        note.text = last?.let { "آخر تسجيل: ${it.nameWithoutExtension}" }.orEmpty()
+        refresh(recording = false)
+        showChoices()
     }
 
     fun onStart() {

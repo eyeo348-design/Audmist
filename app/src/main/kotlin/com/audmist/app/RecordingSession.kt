@@ -7,7 +7,6 @@ import android.os.Looper
 import com.audmist.core.AppLog
 import com.audmist.core.BehindSink
 import com.audmist.core.BitDepth
-import com.audmist.core.RecordJournal
 import com.audmist.core.RecordResult
 import com.audmist.core.Recorder
 import java.io.File
@@ -39,13 +38,11 @@ object RecordingSession {
     var protected = false
 
     private val main = Handler(Looper.getMainLooper())
-    private var notes: RecordJournal? = null
-
-    fun journal(context: Context) = RecordJournal(File(context.filesDir, "recording-journal"))
+    private var files: RecordingFiles? = null
 
     fun start(context: Context, next: Take) {
         check(take == null)
-        val journal = journal(context).also { notes = it }
+        val journal = RecordingFiles(context).also { files = it }.journal
         journal.begin(next.file.name, next.recorder.format)
         next.recorder.onJoin = { journal.mark(next.file.name, it) }
         take = next
@@ -77,8 +74,14 @@ object RecordingSession {
         if (take !== done) return
         take = null
         // It ended as it should: nothing to get back
-        notes?.done(done.file.name)
-        if (result.frames == 0L) done.file.delete()
+        files?.let {
+            if (result.frames == 0L) {
+                it.delete(done.file)
+            } else {
+                it.keep(done.file.name, done.recorder.format, result.pauses)
+                it.journal.done(done.file.name)
+            }
+        }
         val last = Ended(done, result)
         ended = last
         AppLog.i("Record", "Recorded ${result.frames} frames")

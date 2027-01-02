@@ -16,6 +16,7 @@ class MainActivity : Activity() {
     private var decodeTest: DecodeTest? = null
     private var playTest: PlayTest? = null
     private var recordScreen: RecordScreen? = null
+    private var library: RecordingLibrary? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,12 +32,15 @@ class MainActivity : Activity() {
             val test = DecodeTest(this).also { decodeTest = it }
             val player = PlayTest(this).also { playTest = it }
             val recorder = RecordScreen(this, player).also { recordScreen = it }
+            val recordings = RecordingLibrary(this, player, recorder).also { library = it }
+            recorder.showLibrary = recordings::open
             layout.addView(AdaptiveColumns(this).apply {
                 addView(test.button)
                 addView(test.formatsButton)
                 addView(player.button)
                 addView(player.syncButton)
                 addView(recorder.button)
+                addView(recordings.button)
             })
             layout.addView(test.progress)
             layout.addView(player.panel)
@@ -66,6 +70,7 @@ class MainActivity : Activity() {
                 for (editor in it.editorViews) addView(editor)
             }
             recordScreen?.let { addView(it.view) }
+            library?.let { addView(it.view) }
         })
     }
 
@@ -78,7 +83,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION", "GestureBackNavigation")
     override fun onBackPressed() {
-        if (recordScreen?.back() != true && playTest?.back() != true) super.onBackPressed()
+        if (library?.back() != true && recordScreen?.back() != true && playTest?.back() != true) super.onBackPressed()
     }
 
     // No change of the phone restarts the screen (see the manifest): it only changes the layout
@@ -113,6 +118,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        library?.onStop()
         recordScreen?.onStop()
         playTest?.onStop()
     }
@@ -120,6 +126,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         playTest?.noteEdits("Screen destroyed")
+        library?.onStop()
         recordScreen?.close()
         playTest?.close()
         decodeTest?.close()

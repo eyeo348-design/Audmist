@@ -1,5 +1,7 @@
 package com.audmist.audio.codec
 
+import com.audmist.core.AudioFormat
+import com.audmist.core.RecordingHeader
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -33,13 +35,16 @@ internal fun repairWav(file: File): Boolean = RandomAccessFile(file, "rw").use {
     true
 }
 
-/** The frames the header of a file of ours tells of; null for any other file. */
-internal fun wavFrames(file: File): Long? = RandomAccessFile(file, "r").use { input ->
+/** The header of a file of ours; null for any other file. */
+internal fun wavHeader(file: File): RecordingHeader? = RandomAccessFile(file, "r").use { input ->
     if (input.length() < HEADER) return null
     val bytes = ByteArray(HEADER)
     input.readFully(bytes)
     val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val channels = header.getShort(22).toInt()
+    val rate = header.getInt(24)
     val frame = header.getShort(32).toInt()
-    if (String(bytes, 36, 4, Charsets.US_ASCII) != "data" || frame <= 0) return null
-    (header.getInt(DATA_SIZE_AT).toLong() and 0xFFFF_FFFFL) / frame
+    if (String(bytes, 36, 4, Charsets.US_ASCII) != "data" || frame <= 0 || channels <= 0 || rate <= 0) return null
+    val frames = (header.getInt(DATA_SIZE_AT).toLong() and 0xFFFF_FFFFL) / frame
+    RecordingHeader(AudioFormat(rate, channels), header.getShort(34).toInt(), frames)
 }
