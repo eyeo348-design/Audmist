@@ -368,7 +368,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         val opened = openMicrophone(activity, processed.isChecked, rate, channels).flatMap { input ->
             val sink = createRecording(file, input.format, depth)
             if (sink is Outcome.Failure) input.close()
-            sink.map { Recorder(input, it, { folder.usableSpace }, longestRecording(input.format, depth)) }
+            sink.map { Recorder(input, it, longestRecording(input.format, depth)) { folder.usableSpace } }
         }
         opened.fold(
             onSuccess = { made ->

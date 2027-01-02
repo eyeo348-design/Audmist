@@ -109,8 +109,9 @@ fun durationText(seconds: Long): String {
 class Recorder(
     private val input: RecordInput,
     private val sink: RecordSink,
-    private val freeBytes: () -> Long,
     private val maxFrames: Long = Long.MAX_VALUE,
+    // Last, so that it can trail the call
+    private val freeBytes: () -> Long,
 ) {
     val format = input.format
 

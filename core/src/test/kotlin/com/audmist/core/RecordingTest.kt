@@ -149,7 +149,7 @@ class RecordingTest {
     @Test
     fun stopsBeforeAFileIsTooLong() {
         val input = Script(format, List(10) { 0.5f })
-        val recorder = Recorder(input, Kept(), { Long.MAX_VALUE }, maxFrames = 50)
+        val recorder = Recorder(input, Kept(), maxFrames = 50) { Long.MAX_VALUE }
         input.recorder = recorder
         val result = recorder.run()
         assertEquals(40L, result.frames)
