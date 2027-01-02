@@ -7,6 +7,7 @@ import android.os.Looper
 import com.audmist.core.AppLog
 import com.audmist.core.BehindSink
 import com.audmist.core.BitDepth
+import com.audmist.core.RecordInput
 import com.audmist.core.RecordResult
 import com.audmist.core.Recorder
 import java.io.File
@@ -18,7 +19,7 @@ import kotlin.concurrent.thread
  * process alive for it. Everything but the recording itself is on the main thread.
  */
 object RecordingSession {
-    class Take(val file: File, val recorder: Recorder, val disk: BehindSink, val depth: BitDepth) {
+    class Take(val file: File, val recorder: Recorder, val disk: BehindSink, val depth: BitDepth, val input: RecordInput? = null) {
         internal lateinit var worker: Thread
     }
 

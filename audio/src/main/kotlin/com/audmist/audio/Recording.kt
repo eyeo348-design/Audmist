@@ -2,6 +2,7 @@ package com.audmist.audio
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -12,6 +13,8 @@ import com.audmist.audio.codec.wavHeader
 import com.audmist.core.AppLog
 import com.audmist.core.AudioFormat
 import com.audmist.core.BitDepth
+import com.audmist.core.InputRoute
+import com.audmist.core.MicKind
 import com.audmist.core.RECORD_RATES
 import com.audmist.core.Outcome
 import com.audmist.core.RecordInput
@@ -66,6 +69,7 @@ fun openMicrophone(
     processed: Boolean = false,
     rate: Int? = null,
     channels: Int = 1,
+    phoneMic: Boolean = false,
 ): Outcome<RecordInput> = outcomeOf {
     val sources = if (processed) {
         listOf(MediaRecorder.AudioSource.MIC)
@@ -82,6 +86,12 @@ fun openMicrophone(
             val record = create(source, rate, encoding, count) ?: continue
             AppLog.i("Record", "Microphone: source $source, $rate Hz, encoding $encoding, $count channels")
             val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (phoneMic) {
+                // A wish: the system may still use another, and the route then says so
+                manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+                    ?.let { record.setPreferredDevice(it) }
+            }
             return@outcomeOf MicInput(record, AudioFormat(rate, count), encoding, manager)
         } catch (e: UnsupportedOperationException) {
             refusal = e
@@ -123,9 +133,30 @@ private class MicInput(
     override var interrupted = false
         private set
 
+    override var route: InputRoute? = null
+        private set
+
+    private fun lookAtRoute(): InputRoute? {
+        val device = record.routedDevice ?: return null
+        val configuration = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) record.activeRecordingConfiguration else null
+        val kind = when (device.type) {
+            AudioDeviceInfo.TYPE_BUILTIN_MIC -> MicKind.PHONE
+            AudioDeviceInfo.TYPE_WIRED_HEADSET -> MicKind.WIRED
+            AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> MicKind.USB
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET -> MicKind.BLUETOOTH
+            else -> MicKind.OTHER
+        }
+        val bluetooth = manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
+        val effects = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && configuration?.effects?.isNotEmpty() == true
+        return InputRoute(kind, configuration?.format?.sampleRate ?: 0, effects, bluetooth)
+    }
+
     override val isFloat = encoding == AndroidFormat.ENCODING_PCM_FLOAT
 
     override fun start() {
+        // Already, when the way was looked at before the recording
+        if (record.recordingState == AudioRecord.RECORDSTATE_RECORDING) return
         record.startRecording()
         // Refused when a call or another app holds the microphone
         if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IOException("The microphone is busy")
@@ -143,7 +174,8 @@ private class MicInput(
 
     override fun read(target: FloatArray): Int {
         // Each ask goes to the system: five a second are enough
-        if (reads++ % 10 == 0) interrupted = silenced()
+        if (reads % 10 == 0) interrupted = silenced()
+        if (reads++ % 50 == 0) route = lookAtRoute()
         if (isFloat) {
             return record.read(target, 0, target.size, AudioRecord.READ_BLOCKING)
         }

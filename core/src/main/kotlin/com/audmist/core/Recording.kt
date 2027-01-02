@@ -14,6 +14,9 @@ interface RecordInput : AutoCloseable {
     /** The system has the microphone for something else, as a call. Asked between reads. */
     val interrupted: Boolean get() = false
 
+    /** The way the sound takes, once started; null when not told. */
+    val route: InputRoute? get() = null
+
     /** Fills [target] with interleaved samples and waits for them. Negative means the input failed. */
     fun read(target: FloatArray): Int
 }
@@ -151,6 +154,11 @@ class Recorder(
     var interruptions = 0
         private set
 
+    /** Another microphone took over while recording: at which frame, and which. */
+    var routeChange: Pair<Long, MicKind>? = null
+        @Synchronized get
+        private set
+
     /** How many joins a pause has made so far. */
     @Volatile
     var pauseCount = 0
@@ -199,11 +207,18 @@ class Recorder(
         val pauses = ArrayList<Long>()
         try {
             input.start()
+            var first: MicKind? = null
             while (!stopping) {
                 val count = input.read(block)
                 if (count < 0) {
                     failure = AppError.Io(java.io.IOException("Microphone error $count"))
                     break
+                }
+                val kind = input.route?.kind
+                if (first == null) {
+                    first = kind
+                } else if (kind != null && kind != first && routeChange == null) {
+                    routeChange = frames to kind
                 }
                 var loud = 0f
                 synchronized(peaks) {

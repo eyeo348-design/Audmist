@@ -15,6 +15,7 @@ class RecordingTest {
         private var next = 0
         var closed = false
         override var interrupted = false
+        override var route: InputRoute? = null
         /** Added to the right channel of a stereo input. */
         var right = 0f
 
@@ -198,5 +199,15 @@ class RecordingTest {
         assertEquals(3 * 20L, result.frames)
         assertEquals(listOf(2 * 20L), result.pauses)
         assertEquals(1, recorder.interruptions)
+    }
+
+    @Test
+    fun noticesAnotherMicrophoneTakingOver() {
+        val input = Script(format, listOf<Float?>(0.5f, 0.5f, 0.5f))
+        val recorder = Recorder(input, Kept()) { Long.MAX_VALUE }
+        input.recorder = recorder
+        input.onBlock = { input.route = InputRoute(if (it < 2) MicKind.PHONE else MicKind.WIRED) }
+        recorder.run()
+        assertEquals(2 * 20L to MicKind.WIRED, recorder.routeChange)
     }
 }

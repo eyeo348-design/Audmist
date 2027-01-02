@@ -37,6 +37,10 @@ import com.audmist.core.GOOD_INPUT_BOTTOM_DB
 import com.audmist.core.InputAdvisor
 import com.audmist.core.InputLevel
 import com.audmist.core.RecordSink
+import com.audmist.core.RecordInput
+import com.audmist.core.lowQuality
+import com.audmist.core.routeNotes
+import com.audmist.core.outcomeOf
 import com.audmist.core.Samples
 import com.audmist.core.AudioFormat
 import com.audmist.core.BehindSink
@@ -66,6 +70,7 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 private const val METER_MILLIS = 50L
+private const val MONITORING = "بيسمع بس ومش بيسجل. اتكلم زي ما هتسجل، وخلّي القمة فوق الخط الأخضر"
 private const val ASK_TO_NOTIFY = 11
 /** The header of a WAV file and nothing after it. */
 private const val EMPTY_RECORDING_BYTES = 44L
@@ -140,6 +145,8 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     private var monitor: Recorder? = null
     private var monitorThread: Thread? = null
 
+    private var listening: RecordInput? = null
+
     /** What the permission is being asked for. */
     private var afterPermission: () -> Unit = {}
 
@@ -156,6 +163,10 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     }
     private val openAfter = CheckBox(activity).apply {
         text = "افتح التسجيل في المحرر أول ما يخلص"
+        textSize = Type.BODY
+    }
+    private val phoneMic = CheckBox(activity).apply {
+        text = "سجّل من مايك الموبايل حتى لو فيه سماعة"
         textSize = Type.BODY
     }
     /** What the next recording is to be; kept for the times after. */
@@ -195,7 +206,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     private val settings = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(8), dp(16), dp(8))
-        for (view in listOf(channelsButton, rateButton, depthButton, size, processed, askAfter, openAfter)) addView(view)
+        for (view in listOf(channelsButton, rateButton, depthButton, size, phoneMic, processed, askAfter, openAfter)) addView(view)
     }
 
     private val content = LinearLayout(activity).apply {
@@ -341,6 +352,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
             val current = recorder
             val listened = current ?: monitor ?: return
             showLevel(listened)
+            if (current == null) showWay()
             if (current != null) {
                 show(current)
                 showEstimate(current)
@@ -407,6 +419,8 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         askAfter.setOnCheckedChangeListener { _, on -> choices.edit().putBoolean("askName", on).apply() }
         openAfter.isChecked = choices.getBoolean("openAfter", true)
         openAfter.setOnCheckedChangeListener { _, on -> choices.edit().putBoolean("openAfter", on).apply() }
+        phoneMic.isChecked = choices.getBoolean("phoneMic", false)
+        phoneMic.setOnCheckedChangeListener { _, on -> choices.edit().putBoolean("phoneMic", on).apply() }
         refresh(recording = false)
         if (active != null) {
             // The screen was thrown away and made again while recording went on
@@ -511,6 +525,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     internal fun refresh(recording: Boolean) {
         button.isEnabled = !recording
         processed.isEnabled = !recording
+        phoneMic.isEnabled = !recording
         channelsButton.isEnabled = !recording
         rateButton.isEnabled = !recording
         depthButton.isEnabled = !recording
@@ -555,9 +570,16 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
             RecordingSession.protected -> "بيسجل… تقدر تقفل الشاشة أو تخرج من التطبيق" +
                 if (current.interruptions == 0) "" else "\nاتقطع ${current.interruptions} مرة ورجع: مكانها علامة في المحرر"
             else -> "بيسجل… متخرجش من التطبيق"
-        } + "\n${kind(current)}" +
+        } + "\n${kind(current)}" + way(current) +
             (if (current.format.sampleRate == rate) "" else "\nالميكروفون ما قبلش \u2066$rate Hz\u2069") +
             (if (current.format.channels == channels) "" else "\nالموبايل ما قبلش Stereo، فبيسجل Mono")
+    }
+
+    private fun way(current: Recorder): String {
+        val route = RecordingSession.take?.input?.route ?: return ""
+        val changed = current.routeChange?.let { "\n⚠ المايك اتغيّر وانت بتسجل" }.orEmpty()
+        val lines = routeNotes(route, processed.isChecked) + lowQuality(rate, current.format.sampleRate, route).map { "⚠ $it" }
+        return "\n" + lines.joinToString("\n") + changed
     }
 
     /** Before a recording: how much there is room for. */
@@ -673,7 +695,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     private fun startMonitor() {
         if (recorder != null || monitor != null) return
         player.hush()
-        openMicrophone(activity, processed.isChecked, rate, channels).fold(
+        openMicrophone(activity, processed.isChecked, rate, channels, phoneMic.isChecked).fold(
             onSuccess = { input ->
                 val made = Recorder(input, Discarded) { Long.MAX_VALUE }
                 monitor = made
@@ -688,7 +710,8 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
                 }
                 startMeter()
                 label(monitorButton, "أوقف", TransportIcon.Sign.STOP)
-                note.text = "بيسمع بس ومش بيسجل. اتكلم زي ما هتسجل، وخلّي القمة فوق الخط الأخضر"
+                listening = input
+                note.text = MONITORING
                 refresh(recording = false)
                 view.post(tick)
             },
@@ -696,9 +719,18 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         )
     }
 
+    /** While trying the microphone: which one it is, and whether it falls short. */
+    private fun showWay() {
+        val input = listening ?: return
+        val route = input.route ?: return
+        val lines = routeNotes(route, processed.isChecked) + lowQuality(rate, input.format.sampleRate, route).map { "⚠ $it" }
+        note.text = MONITORING + "\n" + lines.joinToString("\n")
+    }
+
     private fun stopMonitor() {
         val current = monitor ?: return
         monitor = null
+        listening = null
         current.stop()
         // The microphone is free again before anything else opens it
         monitorThread?.join(500)
@@ -721,7 +753,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
 
     fun onResume() = permission.onResume()
 
-    private fun start() {
+    private fun start(agreed: Boolean = false) {
         if (recorder != null) return
         stopMonitor()
         player.hush()
@@ -732,13 +764,31 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
             note.text = "مفيش مساحة كفاية للتسجيل: فضّي شوية من الموبايل"
             return
         }
-        val opened = openMicrophone(activity, processed.isChecked, rate, channels).flatMap { input ->
+        val listened = openMicrophone(activity, processed.isChecked, rate, channels, phoneMic.isChecked).flatMap { input ->
+            // Which microphone it is, is only told once it runs
+            val probed = outcomeOf {
+                input.start()
+                input.read(FloatArray(input.format.sampleRate / 50 * input.format.channels))
+            }
+            if (probed is Outcome.Failure) input.close()
+            probed.map { input }
+        }
+        if (listened is Outcome.Success && !agreed) {
+            val input = listened.value
+            val worse = lowQuality(rate, input.format.sampleRate, input.route)
+            if (worse.isNotEmpty()) {
+                input.close()
+                askToAccept(worse)
+                return
+            }
+        }
+        val opened = listened.flatMap { input ->
             val sink = createRecording(file, input.format, depth)
             if (sink is Outcome.Failure) input.close()
             sink.map { plain ->
                 val behind = BehindSink(plain, input.format.channels)
                 val made = Recorder(input, behind, longestRecording(input.format, depth)) { folder.usableSpace }
-                RecordingSession.Take(file, made, behind, depth)
+                RecordingSession.Take(file, made, behind, depth, input)
             }
         }
         opened.fold(
@@ -754,6 +804,16 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
                 note.text = "الميكروفون ما اتفتحش: ${it.userMessage()}"
             },
         )
+    }
+
+    /** Nothing is recorded worse than asked for without a yes. */
+    private fun askToAccept(worse: List<String>) {
+        AlertDialog.Builder(activity)
+            .setTitle("الجودة هتبقى أقل من اللي اخترته")
+            .setMessage(worse.joinToString("\n"))
+            .setPositiveButton("سجّل برضه") { _, _ -> start(agreed = true) }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     /** Without it the recording goes on, but its notification is not seen. Asked once. */
@@ -807,7 +867,10 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         } else {
             ""
         }
-        note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + loudest + quiet + how + sides +
+        val changed = current.routeChange?.let { (at, kind) ->
+            "\n⚠ المايك اتغيّر عند \u2066${Timebase(current.format.sampleRate).format(at)}\u2069 وبقى ${kind.label}"
+        }.orEmpty()
+        note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + loudest + quiet + how + sides + changed +
             if (result.pauses.isEmpty()) "" else "\nوقفات: ${result.pauses.size} — هتلاقيها علامات في المحرر"
     }
 
