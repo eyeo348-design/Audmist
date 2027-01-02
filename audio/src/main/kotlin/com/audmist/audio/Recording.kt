@@ -80,6 +80,8 @@ private class MicInput(
 ) : RecordInput {
     private var shorts = ShortArray(0)
 
+    override val isFloat = encoding == AndroidFormat.ENCODING_PCM_FLOAT
+
     override fun start() {
         record.startRecording()
         // Refused when a call or another app holds the microphone
@@ -87,7 +89,7 @@ private class MicInput(
     }
 
     override fun read(target: FloatArray): Int {
-        if (encoding == AndroidFormat.ENCODING_PCM_FLOAT) {
+        if (isFloat) {
             return record.read(target, 0, target.size, AudioRecord.READ_BLOCKING)
         }
         if (shorts.size < target.size) shorts = ShortArray(target.size)

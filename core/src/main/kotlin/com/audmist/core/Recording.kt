@@ -6,6 +6,9 @@ import kotlin.math.abs
 interface RecordInput : AutoCloseable {
     val format: AudioFormat
 
+    /** Whether the system hands out float samples; false when they are 16-bit ones widened. */
+    val isFloat: Boolean
+
     fun start()
 
     /** Fills [target] with interleaved samples and waits for them. Negative means the input failed. */
@@ -31,6 +34,14 @@ const val CLIP_LEVEL = 0.999f
 private const val LEAST_FREE_BYTES = 50L * 1024 * 1024
 private const val SILENT_AFTER_SECONDS = 2
 
+/** A recording is kept as 32-bit float: what is done to it later rounds nothing away. */
+const val RECORDING_BYTES_PER_SAMPLE = 4
+
+/** How long can still be recorded before the recorder stops for lack of room. */
+fun recordableSeconds(freeBytes: Long, format: AudioFormat): Long =
+    (freeBytes - LEAST_FREE_BYTES).coerceAtLeast(0) /
+        (format.sampleRate.toLong() * format.channels * RECORDING_BYTES_PER_SAMPLE)
+
 /**
  * Moves sound from [input] to [sink] until told to stop. [run] belongs on a
  * thread of its own; the rest may be called from any other.
@@ -44,6 +55,16 @@ class Recorder(
     private val freeBytes: () -> Long,
 ) {
     val format = input.format
+
+    val isFloat = input.isFloat
+
+    /**
+     * Some sample fell between two steps of 16-bit. A phone may hand out floats
+     * that hold no more than its 16-bit would; this tells which it was.
+     */
+    @Volatile
+    var finerThan16Bit = false
+        private set
 
     @Volatile
     var paused = false
@@ -102,6 +123,7 @@ class Recorder(
                 silent = zeros >= SILENT_AFTER_SECONDS * format.sampleRate
                 if (paused || count == 0) continue
                 if (loud >= CLIP_LEVEL) clipped = true
+                if (!finerThan16Bit) finerThan16Bit = (0 until count).any { block[it] * 32768f % 1f != 0f }
                 sink.write(block, count)
                 frames += read
                 unsynced += read

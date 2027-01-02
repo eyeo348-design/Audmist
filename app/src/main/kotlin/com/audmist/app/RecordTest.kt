@@ -18,6 +18,7 @@ import com.audmist.core.Timebase
 import com.audmist.core.flatMap
 import com.audmist.core.fold
 import com.audmist.core.map
+import com.audmist.core.recordableSeconds
 import com.audmist.ui.LevelMeterView
 import com.audmist.ui.Palette
 import com.audmist.ui.Type
@@ -115,7 +116,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
             current.paused -> "متوقف مؤقتًا"
             current.clipped -> "الصوت تشبّع: ابعد الموبايل شوية"
             else -> "بيسجل… متخرجش من التطبيق"
-        }
+        } + "\n${kind(current)}\nالمساحة تكفي ${lengthOf(recordableSeconds(folder.usableSpace, current.format))} كمان"
     }
 
     private fun record() {
@@ -159,6 +160,15 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         )
     }
 
+    /** As Audacity heads a track: rate, channel and sample format of the file. */
+    private fun kind(current: Recorder) = "\u2066${current.format.sampleRate} Hz · Mono · 32-bit float\u2069"
+
+    private fun lengthOf(seconds: Long): String = when {
+        seconds >= 3600 -> "حوالي ${seconds / 3600} ساعة"
+        seconds >= 60 -> "حوالي ${seconds / 60} دقيقة"
+        else -> "أقل من دقيقة"
+    }
+
     private fun togglePause() {
         val current = recorder ?: return
         current.paused = !current.paused
@@ -173,7 +183,9 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         show(recording = false)
         val length = Timebase(current.format.sampleRate).format(frames)
         val saved = if (frames == 0L) "مفيش حاجة اتسجلت" else "اتحفظ $length"
-        note.text = if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}"
+        val how = if (frames == 0L) "" else "\n${kind(current)}" +
+            if (current.isFloat && current.finerThan16Bit) "" else "\nالميكروفون نفسه بيدّي دقة 16-bit على الموبايل ده"
+        note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + how
         failure?.let { AppLog.e("Record", "Ended early", it.cause) }
         AppLog.i("Record", "Recorded $frames frames")
     }

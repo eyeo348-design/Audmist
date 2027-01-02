@@ -9,6 +9,7 @@ class RecordingTest {
 
     /** Hands out [levels] one block at a time, then stops the recorder. */
     private class Script(override val format: AudioFormat, val levels: List<Float?>) : RecordInput {
+        override val isFloat = true
         lateinit var recorder: Recorder
         var onBlock: (Int) -> Unit = {}
         private var next = 0
@@ -90,6 +91,19 @@ class RecordingTest {
         val (_, _, result) = record(List(200) { 0.5f }, free = 1)
         assertEquals(1_000L, result.frames)
         assertTrue(result.failure is AppError.NoSpaceLeft)
+    }
+
+    @Test
+    fun tellsRealFloatFromWidened16Bit() {
+        assertTrue(!record(listOf(0.5f, -1f / 32768f)).first.finerThan16Bit)
+        assertTrue(record(listOf(0.5f, 0.1f)).first.finerThan16Bit)
+    }
+
+    @Test
+    fun saysHowLongThereIsRoomFor() {
+        val mono = AudioFormat(48_000, 1)
+        assertEquals(0L, recordableSeconds(1_000, mono))
+        assertEquals(100L, recordableSeconds(50L * 1024 * 1024 + 19_200_000, mono))
     }
 
     @Test

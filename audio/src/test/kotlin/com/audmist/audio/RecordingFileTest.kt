@@ -16,19 +16,23 @@ class RecordingFileTest {
     fun isAWholeFileAfterEachSyncAndAtTheEnd() {
         val file = File.createTempFile("rec", ".wav")
         val sink = (createRecording(file, AudioFormat(48_000, 1)) as Outcome.Success).value
-        sink.write(FloatArray(100) { 0.5f }, 100)
+        sink.write(FloatArray(100) { 0.1f }, 100)
         sink.sync()
         // As a killed app would leave it
-        assertEquals(200, dataSize(file))
-        assertEquals(244L, file.length())
-        sink.write(floatArrayOf(-1f, 1f), 2)
+        assertEquals(400, dataSize(file))
+        assertEquals(444L, file.length())
+        // Finer than 16-bit, and over the top: both are kept as they are
+        sink.write(floatArrayOf(1e-7f, 1.5f), 2)
         sink.finish()
         sink.close()
-        assertEquals(204, dataSize(file))
+        assertEquals(408, dataSize(file))
         val data = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-        assertEquals(16384.toShort(), data.getShort(44))
-        assertEquals(Short.MIN_VALUE, data.getShort(244))
-        assertEquals(Short.MAX_VALUE, data.getShort(246))
+        // 3 is the WAV number for float
+        assertEquals(3.toShort(), data.getShort(20))
+        assertEquals(32.toShort(), data.getShort(34))
+        assertEquals(0.1f, data.getFloat(44))
+        assertEquals(1e-7f, data.getFloat(444))
+        assertEquals(1.5f, data.getFloat(448))
         file.delete()
     }
 }
