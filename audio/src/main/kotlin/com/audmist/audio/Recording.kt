@@ -8,6 +8,8 @@ import android.media.MediaRecorder
 import com.audmist.audio.codec.WavRecording
 import com.audmist.core.AppLog
 import com.audmist.core.AudioFormat
+import com.audmist.core.BitDepth
+import com.audmist.core.RECORD_RATES
 import com.audmist.core.Outcome
 import com.audmist.core.RecordInput
 import com.audmist.core.RecordSink
@@ -18,7 +20,17 @@ import java.io.IOException
 import android.media.AudioFormat as AndroidFormat
 
 /** A new WAV file to record into. */
-fun createRecording(file: File, format: AudioFormat): Outcome<RecordSink> = outcomeOf { WavRecording(file, format) }
+fun createRecording(file: File, format: AudioFormat, depth: BitDepth = BitDepth.FLOAT32): Outcome<RecordSink> =
+    outcomeOf { WavRecording(file, format, depth) }
+
+/** Those of [RECORD_RATES] the phone says its microphone can be read at. Needs no permission. */
+fun microphoneRates(): List<Int> = RECORD_RATES.filter {
+    AudioRecord.getMinBufferSize(it, AndroidFormat.CHANNEL_IN_MONO, AndroidFormat.ENCODING_PCM_16BIT) > 0
+}
+
+/** The rate the phone itself works at, when it says. */
+fun phoneRate(context: Context): Int? = (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+    .getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
 
 /**
  * Opens the microphone in mono; the caller has the permission to record.
@@ -28,19 +40,17 @@ fun createRecording(file: File, format: AudioFormat): Outcome<RecordSink> = outc
  * to be left flat. [processed] asks for the phone's ordinary microphone, with
  * whatever the maker does to it.
  */
-fun openMicrophone(context: Context, processed: Boolean = false): Outcome<RecordInput> = outcomeOf {
+fun openMicrophone(context: Context, processed: Boolean = false, rate: Int? = null): Outcome<RecordInput> = outcomeOf {
     val sources = if (processed) {
         listOf(MediaRecorder.AudioSource.MIC)
     } else {
         listOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
     }
-    // The rate the phone works at first: nothing is converted on the way
-    val native = (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
-        .getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
-    val rates = listOfNotNull(native, 48_000, 44_100).distinct()
+    // The one asked for; else that of the phone, where nothing is converted on the way
+    val rates = listOfNotNull(rate, phoneRate(context), 48_000, 44_100).distinct()
     val encodings = listOf(AndroidFormat.ENCODING_PCM_FLOAT, AndroidFormat.ENCODING_PCM_16BIT)
     var refusal: Exception? = null
-    for (source in sources) for (rate in rates) for (encoding in encodings) {
+    for (rate in rates) for (source in sources) for (encoding in encodings) {
         try {
             val record = create(source, rate, encoding) ?: continue
             AppLog.i("Record", "Microphone: source $source, $rate Hz, encoding $encoding")

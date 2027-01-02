@@ -102,8 +102,11 @@ class RecordingTest {
     @Test
     fun saysHowLongThereIsRoomFor() {
         val mono = AudioFormat(48_000, 1)
-        assertEquals(0L, recordableSeconds(1_000, mono))
-        assertEquals(100L, recordableSeconds(50L * 1024 * 1024 + 19_200_000, mono))
+        assertEquals(0L, recordableSeconds(1_000, mono, BitDepth.FLOAT32))
+        val free = 50L * 1024 * 1024 + 19_200_000
+        assertEquals(100L, recordableSeconds(free, mono, BitDepth.FLOAT32))
+        assertEquals(200L, recordableSeconds(free, mono, BitDepth.PCM16))
+        assertEquals(144_000L, bytesPerSecond(mono, BitDepth.PCM24))
     }
 
     @Test

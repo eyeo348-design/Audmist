@@ -18,10 +18,11 @@ internal class PcmWavWriter(
     private val sampleRate: Int,
     private val channels: Int,
     private val isFloat: Boolean,
+    private val bytesPerSample: Int = if (isFloat) 4 else 2,
 ) {
     private var dataSize = 0L
     private var onDisk = 0L
-    private val frameSize = channels * if (isFloat) 4 else 2
+    private val frameSize = channels * bytesPerSample
 
     /** Frames handed over so far, and those a reader of the file can see. */
     val frames get() = dataSize / frameSize
@@ -67,7 +68,6 @@ internal class PcmWavWriter(
     }
 
     private fun writeHeader() {
-        val bytesPerSample = if (isFloat) 4 else 2
         val blockAlign = channels * bytesPerSample
         val header = ByteBuffer.allocate(HEADER_SIZE).order(ByteOrder.LITTLE_ENDIAN)
         header.put("RIFF".toByteArray(Charsets.US_ASCII))

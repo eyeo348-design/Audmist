@@ -34,13 +34,22 @@ const val CLIP_LEVEL = 0.999f
 private const val LEAST_FREE_BYTES = 50L * 1024 * 1024
 private const val SILENT_AFTER_SECONDS = 2
 
-/** A recording is kept as 32-bit float: what is done to it later rounds nothing away. */
-const val RECORDING_BYTES_PER_SAMPLE = 4
+/** How each sample of a recording is written. Float rounds nothing and is the usual one. */
+enum class BitDepth(val bytes: Int, val label: String) {
+    PCM16(2, "16-bit"),
+    PCM24(3, "24-bit"),
+    FLOAT32(4, "32-bit float"),
+}
+
+/** The rates offered for a recording; a phone may refuse some. */
+val RECORD_RATES = listOf(16_000, 22_050, 44_100, 48_000, 96_000)
+
+fun bytesPerSecond(format: AudioFormat, depth: BitDepth): Long =
+    format.sampleRate.toLong() * format.channels * depth.bytes
 
 /** How long can still be recorded before the recorder stops for lack of room. */
-fun recordableSeconds(freeBytes: Long, format: AudioFormat): Long =
-    (freeBytes - LEAST_FREE_BYTES).coerceAtLeast(0) /
-        (format.sampleRate.toLong() * format.channels * RECORDING_BYTES_PER_SAMPLE)
+fun recordableSeconds(freeBytes: Long, format: AudioFormat, depth: BitDepth): Long =
+    (freeBytes - LEAST_FREE_BYTES).coerceAtLeast(0) / bytesPerSecond(format, depth)
 
 /**
  * Moves sound from [input] to [sink] until told to stop. [run] belongs on a
