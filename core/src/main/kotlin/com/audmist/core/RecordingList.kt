@@ -28,7 +28,7 @@ fun arranged(all: List<SavedRecording>, order: RecordingOrder, query: String = "
     val by = when (order) {
         RecordingOrder.NEWEST -> newest
         RecordingOrder.OLDEST -> compareBy<SavedRecording> { it.modified }
-        RecordingOrder.LONGEST -> compareByDescending<SavedRecording> { it.millis ?: -1 }.then(newest)
+        RecordingOrder.LONGEST -> compareByDescending<SavedRecording> { it.millis ?: -1L }.then(newest)
         RecordingOrder.LARGEST -> compareByDescending<SavedRecording> { it.bytes }.then(newest)
         RecordingOrder.NAME -> compareBy<SavedRecording> { it.name.lowercase(Locale.ROOT) }.then(newest)
     }
