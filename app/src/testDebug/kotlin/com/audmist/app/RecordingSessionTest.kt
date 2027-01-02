@@ -12,6 +12,7 @@ import com.audmist.core.RecordInput
 import com.audmist.core.RecordSink
 import com.audmist.core.Recorder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -88,6 +89,16 @@ class RecordingSessionTest {
         val named = File(files.folder, "درس  أول.wav")
         assertTrue(named.exists())
         assertEquals("مراجعة", files.memo(named))
+
+        // Straight on to the editor, and back from it to where it was recorded
+        val activity = again.get()
+        fun part(name: String) = activity.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(activity)
+        val record = part("recordScreen") as RecordScreen
+        val player = part("playTest") as PlayTest
+        assertFalse(record.isShown)
+        assertTrue(player.back())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(record.isShown)
         again.pause().stop().destroy()
         service.destroy()
     }

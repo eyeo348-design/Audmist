@@ -154,6 +154,10 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         text = "اسأل عن الاسم والمذكرة بعد التسجيل"
         textSize = Type.BODY
     }
+    private val openAfter = CheckBox(activity).apply {
+        text = "افتح التسجيل في المحرر أول ما يخلص"
+        textSize = Type.BODY
+    }
     /** What the next recording is to be; kept for the times after. */
     private val choices = activity.getSharedPreferences("recording", Context.MODE_PRIVATE)
     private val rates = microphoneRates().ifEmpty { listOf(48_000) }
@@ -180,11 +184,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
         setOnClickListener { if (recorder == null) record() else RecordingSession.stop() }
     }
-    private val openInEditor = button("افتحه في المحرر") {
-        val file = last ?: return@button
-        hide()
-        player.openFile(Uri.fromFile(file), files.marks(file))
-    }
+    private val openInEditor = button("افتحه في المحرر") { edit() }
     private val delete = button("امسح التسجيل") { askToDelete() }
     private val permission: MicPermission by lazy { MicPermission(activity) { afterPermission() } }
     private val quality = button("") { showSettings() }
@@ -195,7 +195,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     private val settings = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(8), dp(16), dp(8))
-        for (view in listOf(channelsButton, rateButton, depthButton, size, processed, askAfter)) addView(view)
+        for (view in listOf(channelsButton, rateButton, depthButton, size, processed, askAfter, openAfter)) addView(view)
     }
 
     private val content = LinearLayout(activity).apply {
@@ -287,6 +287,8 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
     }
 
+    val isShown get() = view.visibility == View.VISIBLE
+
     fun open() {
         view.visibility = View.VISIBLE
         arrange()
@@ -353,17 +355,29 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
 
     private val onEnded: (RecordingSession.Ended) -> Unit = {
         ended(it)
-        if (it.result.frames > 0) askName(it.take.file)
+        if (it.result.frames > 0) {
+            // One that ended by a failure stays here, where it is said why
+            val whole = it.result.failure == null && !it.result.reachedLimit
+            askName(it.take.file) { if (whole && choices.getBoolean("openAfter", true)) edit() }
+        }
+    }
+
+    /** The last one in the editor; leaving it comes back here, ready for another. */
+    private fun edit() {
+        val file = last?.takeIf { it.exists() } ?: return
+        hide()
+        player.openFile(Uri.fromFile(file), files.marks(file)) { open() }
     }
 
     /** As a voice recorder asks once it has stopped; leaving it keeps the name it has. */
-    private fun askName(file: File) {
-        if (!choices.getBoolean("askName", true) || !file.exists()) return
-        askDetails(activity, files, file, "احفظ التسجيل", "تخطّي") { now ->
+    private fun askName(file: File, then: () -> Unit) {
+        if (!file.exists()) return
+        if (!choices.getBoolean("askName", true)) return then()
+        askDetails(activity, files, file, "احفظ التسجيل", "تخطّي", done = { now ->
             last = now
             refresh(recording = false)
             note.text = "اتحفظ باسم: ${now.nameWithoutExtension}"
-        }
+        }, closed = then)
     }
 
     init {
@@ -391,6 +405,8 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         showChoices()
         askAfter.isChecked = choices.getBoolean("askName", true)
         askAfter.setOnCheckedChangeListener { _, on -> choices.edit().putBoolean("askName", on).apply() }
+        openAfter.isChecked = choices.getBoolean("openAfter", true)
+        openAfter.setOnCheckedChangeListener { _, on -> choices.edit().putBoolean("openAfter", on).apply() }
         refresh(recording = false)
         if (active != null) {
             // The screen was thrown away and made again while recording went on

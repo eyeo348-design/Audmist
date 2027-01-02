@@ -1180,7 +1180,13 @@ class PlayTest(private val activity: Activity) {
     private fun leave() {
         close()
         panel.visibility = View.GONE
+        val back = returnTo
+        returnTo = null
+        back?.invoke()
     }
+
+    /** Where leaving the editor leads, when it was not opened from the home page. */
+    private var returnTo: (() -> Unit)? = null
 
     /** The debug page, hidden while an editor is up. */
     var page: View? = null
@@ -1406,8 +1412,9 @@ class PlayTest(private val activity: Activity) {
     fun hush() = remote.pause()
 
     /** [marks] are frames of the file to set markers at. */
-    fun openFile(uri: Uri, marks: List<Long> = emptyList()) {
+    fun openFile(uri: Uri, marks: List<Long> = emptyList(), backTo: (() -> Unit)? = null) {
         close()
+        returnTo = backTo
         pendingMarks = marks
         checkingSync = false
         val current = Opening().also { opening = it }

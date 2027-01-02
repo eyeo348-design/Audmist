@@ -26,6 +26,7 @@ fun askDetails(
     title: String,
     leave: String,
     done: (File) -> Unit,
+    closed: () -> Unit = {},
 ) {
     val density = activity.resources.displayMetrics.density
     val name = EditText(activity).apply {
@@ -61,6 +62,8 @@ fun askDetails(
         .create()
     // A touch beside it must not throw away what was typed
     dialog.setCanceledOnTouchOutside(false)
+    // However it is closed: by either button, or by back
+    dialog.setOnDismissListener { closed() }
     dialog.show()
     // Set after showing, so that a refused name leaves the window open
     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {

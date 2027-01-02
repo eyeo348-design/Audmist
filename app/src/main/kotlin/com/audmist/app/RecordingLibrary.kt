@@ -422,9 +422,14 @@ class RecordingLibrary(
         stopPlaying()
         files.settle(file)
         val marks = files.marks(file)
+        val overRecording = record.isShown
         hide()
         record.hide()
-        player.openFile(Uri.fromFile(file), marks)
+        // Back from the editor comes here again, over what this was over
+        player.openFile(Uri.fromFile(file), marks) {
+            if (overRecording) record.open()
+            open()
+        }
     }
 
     private fun details(file: File) {
