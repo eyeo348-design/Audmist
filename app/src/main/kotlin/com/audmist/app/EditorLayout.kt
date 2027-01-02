@@ -321,7 +321,7 @@ class EditorLayout(
         borrow(time, timeSlot, dp(32))
         borrow(preparing, preparingSlot)
         // On its side it takes two lines, beside the taller name and time
-        borrow(selectionLabel, selectionSlot, dp(if (upright) 32 else if (tiny) 24 else 44))
+        borrow(selectionLabel, selectionSlot, dp(if (upright || tiny) 32 else 44))
         borrow(undo, undoSlot)
         borrow(redo, redoSlot)
         borrow(markers, markerSlot)
@@ -446,7 +446,7 @@ class EditorLayout(
         minWidth = 0
         minimumWidth = 0
         minHeight = 0
-        minimumHeight = dp(40)
+        minimumHeight = dp(if (tiny) 32 else 40)
         setPadding(dp(4), 0, dp(4), 0)
         contentDescription = "اضغط مع الاستمرار لسماع الأصل"
         setOnTouchListener { view, event ->
