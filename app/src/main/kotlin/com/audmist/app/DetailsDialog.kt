@@ -25,8 +25,9 @@ fun askDetails(
     file: File,
     title: String,
     leave: String,
-    done: (File) -> Unit,
     closed: () -> Unit = {},
+    // Last, so that it can trail the call
+    done: (File) -> Unit,
 ) {
     val density = activity.resources.displayMetrics.density
     val name = EditText(activity).apply {
