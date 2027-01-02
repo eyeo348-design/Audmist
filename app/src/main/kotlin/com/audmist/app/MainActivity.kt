@@ -95,6 +95,11 @@ class MainActivity : Activity() {
         recordTest?.onPermission(requestCode, grantResults)
     }
 
+    override fun onResume() {
+        super.onResume()
+        recordTest?.onResume()
+    }
+
     override fun onStart() {
         super.onStart()
         playTest?.onStart()

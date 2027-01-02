@@ -1,11 +1,7 @@
 package com.audmist.app
 
-import android.Manifest
 import android.app.Activity
-import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -32,7 +28,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
-private const val ASK_TO_RECORD = 10
 private const val METER_MILLIS = 50L
 
 /** Temporary tool for debug builds, until recording has its screen: records and hands the file to the editor. */
@@ -69,16 +64,11 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     private val stop = button("إنهاء وحفظ") { recorder?.stop() }
     private val open = button("افتحه في المحرر") { last?.let { player.openFile(Uri.fromFile(it)) } }
     private val delete = button("امسح التسجيل") { delete() }
-    private val settings = button("إعدادات التطبيق") {
-        activity.startActivity(
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)),
-        )
-    }
-
+    private val permission: MicPermission by lazy { MicPermission(activity) { start() } }
     val panel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
-        for (view in listOf(status, meter, note, pause, stop, open, delete, settings, processed)) addView(view)
+        for (view in listOf(status, meter, note, permission.view, pause, stop, open, delete, processed)) addView(view)
     }
 
     private val tick = object : Runnable {
@@ -112,7 +102,6 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         processed.isEnabled = !recording
         for (view in listOf(status, meter, pause, stop)) view.visibility = if (recording) View.VISIBLE else View.GONE
         for (view in listOf(open, delete)) view.visibility = if (!recording && last != null) View.VISIBLE else View.GONE
-        settings.visibility = View.GONE
     }
 
     private fun show(current: Recorder) {
@@ -122,7 +111,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         // Clipping of the input is a little under the top of the meter's scale
         meter.show(FloatArray(peaks.size) { if (peaks[it] >= com.audmist.core.CLIP_LEVEL) 1f else peaks[it] })
         note.text = when {
-            current.silent -> "مفيش أي صوت داخل: ممكن مكالمة أو تطبيق تاني ماسك الميكروفون"
+            current.silent -> "مفيش أي صوت داخل: ممكن مكالمة أو تطبيق تاني، أو الميكروفون مقفول من الإعدادات السريعة"
             current.paused -> "متوقف مؤقتًا"
             current.clipped -> "الصوت تشبّع: ابعد الموبايل شوية"
             else -> "بيسجل… متخرجش من التطبيق"
@@ -131,25 +120,12 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
 
     private fun record() {
         panel.visibility = View.VISIBLE
-        if (activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), ASK_TO_RECORD)
-            return
-        }
-        start()
+        permission.want()
     }
 
-    fun onPermission(requestCode: Int, results: IntArray) {
-        if (requestCode != ASK_TO_RECORD) return
-        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            start()
-            return
-        }
-        note.text = "من غير إذن الميكروفون مفيش تسجيل"
-        // Android stops asking after a refusal or two: only the settings are left
-        if (!activity.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-            settings.visibility = View.VISIBLE
-        }
-    }
+    fun onPermission(requestCode: Int, results: IntArray) = permission.onResult(requestCode, results)
+
+    fun onResume() = permission.onResume()
 
     private fun start() {
         if (recorder != null) return

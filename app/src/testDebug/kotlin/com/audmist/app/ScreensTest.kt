@@ -72,8 +72,21 @@ class ScreensTest {
             ) {}
             editor(phone)
             waiting(phone)
+            microphone(phone)
         }
         assertTrue("LAYOUT ${problems.size} problems\n" + problems.joinToString("\n") { "LAYOUT $it" }, problems.isEmpty())
+    }
+
+    /** What is said after the microphone was refused once. */
+    private fun microphone(phone: String) {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        shadowOf(activity.packageManager)
+            .setShouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO, true)
+        idle()
+        click(activity, "تسجيل صوت")
+        check(activity, "$phone microphone explained")
+        controller.pause().stop().destroy()
     }
 
     /** The card before a file can be heard, and what it says when it cannot be. */
