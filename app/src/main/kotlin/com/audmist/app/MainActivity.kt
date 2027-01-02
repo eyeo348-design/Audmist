@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -56,6 +57,9 @@ class MainActivity : Activity() {
         }
         setContentView(FrameLayout(this).apply {
             fitsSystemWindows = true
+            // The words are Arabic whatever the language of the phone. What has to
+            // run with time, the wave and the transport, says so itself
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
             addView(page)
             playTest?.let {
                 it.page = page

@@ -56,12 +56,15 @@ class ScreensTest {
         // The smallest a phone of Android 8, our oldest, may have
         "w320dp-h426dp-port-xhdpi",
         "w426dp-h320dp-land-xhdpi",
+        // A phone set to Arabic, where everything that does not say otherwise is mirrored
+        "ar-rEG-ldrtl-w360dp-h800dp-port-xhdpi",
+        "ar-rEG-ldrtl-w800dp-h360dp-land-xhdpi",
     )
 
     private val problems = ArrayList<String>()
     private val waves = ArrayList<Int>()
 
-    @Test(timeout = 400_000)
+    @Test(timeout = 600_000)
     fun everyScreenFitsBothWays() {
         for (phone in phones) {
             println("SCREENS $phone")
@@ -88,6 +91,9 @@ class ScreensTest {
         idle()
         click(activity, "تسجيل صوت")
         check(activity, "$phone record screen")
+        val back = everything(activity.window.decorView).last { it.contentDescription == "رجوع" }
+        val at = Rect().also { back.getGlobalVisibleRect(it) }
+        if (at.centerX() < activity.window.decorView.width / 2) problems += "$phone record screen: back is on the left"
         click(activity, "إعدادات التسجيل")
         val sheet = ShadowAlertDialog.getLatestAlertDialog()
         check(activity, "$phone record settings", sheet.window!!.decorView)
@@ -298,6 +304,12 @@ class ScreensTest {
                 problems += "$screen: '$label' is off the screen or cut: $place of ${view.width}x${view.height}"
             }
             free += label to place
+        }
+        // Back where reading starts, and the log button in the corner kept for it
+        for ((label, place) in free) {
+            if ((label == "رجوع" && screen.contains("editor") || label == "LOG") && place.centerX() < root.width / 2) {
+                problems += "$screen: '$label' is on the left"
+            }
         }
         for (i in free.indices) for (j in i + 1 until free.size) {
             if (Rect.intersects(free[i].second, free[j].second)) {

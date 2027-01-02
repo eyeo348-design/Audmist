@@ -52,6 +52,8 @@ class LogsActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
+            // Reports are read from the left, also on a phone set to Arabic
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             // Side by side when the phone is turned, to leave the log its height
             addView(AdaptiveColumns(context).apply {
                 addView(firstRow)

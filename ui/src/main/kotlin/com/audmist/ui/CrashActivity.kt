@@ -33,6 +33,8 @@ class CrashActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = true
+            // Reports are read from the left, also on a phone set to Arabic
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             addView(title)
             addView(
                 ScrollView(context).apply { addView(report) },

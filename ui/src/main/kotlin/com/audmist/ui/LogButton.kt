@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -44,6 +45,8 @@ private fun addLogButton(activity: Activity) {
     val overlay = FrameLayout(activity).apply {
         tag = TAG_LOG_BUTTON
         fitsSystemWindows = true
+        // Bottom right on every phone: the screens leave it room there
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
         addView(
             button,
             FrameLayout.LayoutParams(
