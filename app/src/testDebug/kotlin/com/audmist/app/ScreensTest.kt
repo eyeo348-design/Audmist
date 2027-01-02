@@ -2,6 +2,8 @@ package com.audmist.app
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Looper
 import android.view.View
@@ -11,11 +13,15 @@ import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import com.audmist.ui.CrashActivity
+import com.audmist.ui.LoadingCard
+import com.audmist.ui.Palette
 import com.audmist.ui.LogsActivity
 import com.audmist.ui.Problem
 import com.audmist.ui.ProblemStrip
 import com.audmist.ui.StatusStrip
 import com.audmist.ui.TimelineView
+import java.io.ByteArrayOutputStream
+import java.util.Base64
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,12 +48,15 @@ class ScreensTest {
         "w890dp-h411dp-land-280dpi",
         "w360dp-h640dp-port-320dpi",
         "w640dp-h360dp-land-320dpi",
+        // 6.5 inches, 720 by 1600: the phone the app is made on
+        "w360dp-h800dp-port-xhdpi",
+        "w800dp-h360dp-land-xhdpi",
     )
 
     private val problems = ArrayList<String>()
     private val waves = ArrayList<Int>()
 
-    @Test(timeout = 240_000)
+    @Test(timeout = 400_000)
     fun everyScreenFitsBothWays() {
         for (phone in phones) {
             println("SCREENS $phone")
@@ -59,8 +68,47 @@ class ScreensTest {
                 Intent().putExtra(CrashActivity.EXTRA_REPORT, "java.lang.IllegalStateException: test\n".repeat(60)),
             ) {}
             editor(phone)
+            waiting(phone)
         }
         assertTrue("LAYOUT ${problems.size} problems\n" + problems.joinToString("\n") { "LAYOUT $it" }, problems.isEmpty())
+    }
+
+    /** The card before a file can be heard, and what it says when it cannot be. */
+    private fun waiting(phone: String) {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        idle()
+        val player = field(activity, "playTest")!!
+        val panel = field(player, "panel") as View
+        panel.visibility = View.VISIBLE
+        (field(player, "controls") as View).visibility = View.GONE
+        (field(player, "time") as View).visibility = View.GONE
+        val card = field(player, "loading") as LoadingCard
+        card.start {}
+        card.name("تسجيل اجتماع طويل جدًا يوم الخميس مع الفريق.mp3")
+        card.progress(45, 12)
+        idle()
+        check(activity, "$phone loading")
+        card.fail("صيغة الملف دي مش مدعومة على الجهاز ده") {}
+        idle()
+        check(activity, "$phone file that does not open")
+        controller.pause().stop().destroy()
+    }
+
+    /** Draws the screen and prints it, to be looked at from the log of the build. */
+    private fun shot(screen: String, root: View) {
+        if ("h800dp" !in screen && "w800dp" !in screen) return
+        if (root.width <= 0 || root.height <= 0) return
+        val whole = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(whole)
+        canvas.drawColor(Palette.BACKGROUND)
+        root.draw(canvas)
+        // At one pixel to the dp: enough to see, and short enough for a log
+        val small = Bitmap.createScaledBitmap(whole, root.width / 2, root.height / 2, true)
+        val bytes = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 70, bytes)
+        val name = screen.replace("dp-port-xhdpi", "").replace("dp-land-xhdpi", "").replace(' ', '_').replace("'", "")
+        for (part in Base64.getEncoder().encodeToString(bytes.toByteArray()).chunked(1000)) println("SHOT $name $part")
     }
 
     /** The editor with the sound of the synchronisation test: nothing selected, then all of it. */
@@ -176,6 +224,7 @@ class ScreensTest {
     }
 
     private fun check(activity: Activity, screen: String, root: View = activity.window.decorView) {
+        shot(screen, root)
         val bounds = Rect(0, 0, root.width, root.height)
         val dp = activity.resources.displayMetrics.density
         val views = everything(root).toList()
