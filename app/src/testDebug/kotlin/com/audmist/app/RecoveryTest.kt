@@ -62,10 +62,14 @@ class RecoveryTest {
         val file = File(files.folder.also { it.mkdirs() }, "old.wav").apply { writeText("x") }
         files.journal.begin(file.name, AudioFormat(8_000, 1))
         files.journal.mark(file.name, 4_000)
+        assertTrue(files.setMemo(file, "memo"))
         val renamed = files.rename(file, "new")!!
+        assertEquals("memo", files.memo(renamed))
+        assertEquals("", files.memo(file))
         assertEquals(listOf(4_000L), files.marks(renamed))
         assertNull(files.journal.read(file.name))
         assertTrue(files.delete(renamed))
+        assertEquals("", files.memo(renamed))
         assertEquals(emptyList<Long>(), files.marks(renamed))
     }
 

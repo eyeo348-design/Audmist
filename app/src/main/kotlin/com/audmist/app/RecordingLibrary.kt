@@ -28,7 +28,6 @@ import com.audmist.core.RecordingOrder
 import com.audmist.core.SavedRecording
 import com.audmist.core.Timebase
 import com.audmist.core.arranged
-import com.audmist.core.cleanName
 import com.audmist.core.dayText
 import com.audmist.core.sizeText
 import com.audmist.ui.Palette
@@ -80,7 +79,7 @@ class RecordingLibrary(
     }
     private val sort = small("") { chooseOrder() }
     private val search = EditText(activity).apply {
-        hint = "دوّر باسم التسجيل"
+        hint = "دوّر بالاسم أو المذكرة"
         textSize = Type.BODY
         isSingleLine = true
         addTextChangedListener(object : TextWatcher {
@@ -192,7 +191,7 @@ class RecordingLibrary(
         val all = files.all()
         val byName = all.associateBy { it.nameWithoutExtension }
         val shown = arranged(
-            all.map { SavedRecording(it.nameWithoutExtension, it.lastModified(), it.length(), header(it)?.millis) },
+            all.map { SavedRecording(it.nameWithoutExtension, it.lastModified(), it.length(), header(it)?.millis, files.memo(it)) },
             order,
             search.text.toString(),
         )
@@ -256,6 +255,15 @@ class RecordingLibrary(
             textSize = Type.CAPTION
             setTextColor(Palette.TEXT_DIM)
         })
+        if (recording.memo.isNotEmpty()) {
+            addView(TextView(activity).apply {
+                text = recording.memo
+                textSize = Type.CAPTION
+                // The first of it in the list, all of it when opened
+                maxLines = if (out) Int.MAX_VALUE else 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+        }
         if (out) controls(file, header, this)
         setOnClickListener {
             if (picked.isNotEmpty()) {
@@ -320,7 +328,7 @@ class RecordingLibrary(
             playButton = play
             addView(play, even)
             addView(small("تعديل") { edit(file) }, even)
-            addView(small("تسمية") { askName(file) }, even)
+            addView(small("تفاصيل") { details(file) }, even)
             addView(small("مسح") { askToDelete(listOf(file)) }, even)
         })
     }
@@ -419,32 +427,13 @@ class RecordingLibrary(
         player.openFile(Uri.fromFile(file), marks)
     }
 
-    private fun askName(file: File) {
+    private fun details(file: File) {
         stopPlaying()
-        val field = EditText(activity).apply {
-            setText(file.nameWithoutExtension)
-            isSingleLine = true
-            selectAll()
-        }
-        AlertDialog.Builder(activity)
-            .setTitle("اسم التسجيل")
-            .setView(field)
-            .setPositiveButton("حفظ") { _, _ -> rename(file, field.text.toString()) }
-            .setNegativeButton("إلغاء", null)
-            .show()
-        field.requestFocus()
-    }
-
-    private fun rename(file: File, typed: String) {
-        val name = cleanName(typed)
-        if (name == file.nameWithoutExtension) return
-        val renamed = name?.let { files.rename(file, it) }
-        if (renamed != null) {
+        askDetails(activity, files, file, "تفاصيل التسجيل", "إلغاء") { now ->
             headers.remove(file.name)
-            opened = renamed.name
+            opened = now.name
+            showList()
         }
-        showList()
-        if (renamed == null) summary.text = if (name == null) "الاسم فاضي" else "فيه تسجيل بالاسم ده، أو الموبايل رفض التسمية"
     }
 
     private fun askToDelete(which: List<File>) {

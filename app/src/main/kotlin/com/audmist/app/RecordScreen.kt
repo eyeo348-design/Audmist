@@ -150,6 +150,10 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         text = "خلّي الموبايل يعالج الصوت (كتم الضوضاء بتاعه)"
         textSize = Type.BODY
     }
+    private val askAfter = CheckBox(activity).apply {
+        text = "اسأل عن الاسم والمذكرة بعد التسجيل"
+        textSize = Type.BODY
+    }
     /** What the next recording is to be; kept for the times after. */
     private val choices = activity.getSharedPreferences("recording", Context.MODE_PRIVATE)
     private val rates = microphoneRates().ifEmpty { listOf(48_000) }
@@ -191,7 +195,7 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
     private val settings = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(8), dp(16), dp(8))
-        for (view in listOf(channelsButton, rateButton, depthButton, size, processed)) addView(view)
+        for (view in listOf(channelsButton, rateButton, depthButton, size, processed, askAfter)) addView(view)
     }
 
     private val content = LinearLayout(activity).apply {
@@ -347,7 +351,20 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
     }
 
-    private val onEnded: (RecordingSession.Ended) -> Unit = { ended(it) }
+    private val onEnded: (RecordingSession.Ended) -> Unit = {
+        ended(it)
+        if (it.result.frames > 0) askName(it.take.file)
+    }
+
+    /** As a voice recorder asks once it has stopped; leaving it keeps the name it has. */
+    private fun askName(file: File) {
+        if (!choices.getBoolean("askName", true) || !file.exists()) return
+        askDetails(activity, files, file, "احفظ التسجيل", "تخطّي") { now ->
+            last = now
+            refresh(recording = false)
+            note.text = "اتحفظ باسم: ${now.nameWithoutExtension}"
+        }
+    }
 
     init {
         RecordingSession.listener = onEnded
@@ -372,6 +389,8 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
         if (cut.isNotEmpty()) view.post { offer(cut.sortedByDescending { it.lastModified() }) }
         showChoices()
+        askAfter.isChecked = choices.getBoolean("askName", true)
+        askAfter.setOnCheckedChangeListener { _, on -> choices.edit().putBoolean("askName", on).apply() }
         refresh(recording = false)
         if (active != null) {
             // The screen was thrown away and made again while recording went on

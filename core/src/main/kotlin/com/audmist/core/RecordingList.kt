@@ -11,7 +11,13 @@ data class RecordingHeader(val format: AudioFormat, val bits: Int, val frames: L
 }
 
 /** One line of the list of recordings. [millis] is null when the file cannot be read. */
-data class SavedRecording(val name: String, val modified: Long, val bytes: Long, val millis: Long?)
+data class SavedRecording(
+    val name: String,
+    val modified: Long,
+    val bytes: Long,
+    val millis: Long?,
+    val memo: String = "",
+)
 
 enum class RecordingOrder(val label: String) {
     NEWEST("الأحدث"),
@@ -21,7 +27,7 @@ enum class RecordingOrder(val label: String) {
     NAME("الاسم"),
 }
 
-/** Those whose name has [query] in it, in the order asked for; equals keep the newest first. */
+/** Those whose name or memo has [query] in it, in the order asked for; equals keep the newest first. */
 fun arranged(all: List<SavedRecording>, order: RecordingOrder, query: String = ""): List<SavedRecording> {
     val wanted = query.trim()
     val newest = compareByDescending<SavedRecording> { it.modified }
@@ -32,7 +38,8 @@ fun arranged(all: List<SavedRecording>, order: RecordingOrder, query: String = "
         RecordingOrder.LARGEST -> compareByDescending<SavedRecording> { it.bytes }.then(newest)
         RecordingOrder.NAME -> compareBy<SavedRecording> { it.name.lowercase(Locale.ROOT) }.then(newest)
     }
-    return all.filter { it.name.contains(wanted, ignoreCase = true) }.sortedWith(by)
+    return all.filter { it.name.contains(wanted, ignoreCase = true) || it.memo.contains(wanted, ignoreCase = true) }
+        .sortedWith(by)
 }
 
 private const val LONGEST_NAME = 80

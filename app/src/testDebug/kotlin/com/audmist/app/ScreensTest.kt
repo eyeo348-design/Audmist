@@ -149,6 +149,11 @@ class ScreensTest {
             idle()
             if (everything(list).none { it is SeekBar }) problems += "$phone: touching a recording opens nothing"
             check(activity, "$phone library with one opened")
+            click(activity, "تفاصيل")
+            val details = ShadowAlertDialog.getLatestAlertDialog()
+            check(activity, "$phone recording details", details.window!!.decorView)
+            details.dismiss()
+            idle()
             (titles().last().parent as View).performLongClick()
             idle()
             check(activity, "$phone library with one picked")

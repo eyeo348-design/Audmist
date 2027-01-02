@@ -25,6 +25,12 @@ class RecordingListTest {
     }
 
     @Test
+    fun searchesTheMemoToo() {
+        val noted = SavedRecording("1", modified = 1, bytes = 1, millis = 1, memo = "محاضرة الفيزياء")
+        assertEquals(listOf(noted), arranged(listOf(noted), RecordingOrder.NEWEST, "فيزياء"))
+    }
+
+    @Test
     fun namesThatAFileCanCarry() {
         assertEquals("درس 1", cleanName("  ../درس\n 1?  "))
         assertNull(cleanName(" /.. "))
