@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.view.Gravity
 import android.net.Uri
 import android.provider.Settings
 import android.view.View
@@ -30,7 +31,7 @@ class MicPermission(private val activity: Activity, private val granted: () -> U
 
     private val words = TextView(activity).apply {
         textSize = Type.BODY
-        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        gravity = Gravity.CENTER_HORIZONTAL
         setPadding(32, 16, 32, 16)
     }
     private val first = Button(activity)

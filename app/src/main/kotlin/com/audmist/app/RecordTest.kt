@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -71,19 +72,19 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
 
     private val status = TextView(activity).apply {
         textSize = Type.HEADLINE
-        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        gravity = Gravity.CENTER_HORIZONTAL
         fontFeatureSettings = "tnum"
     }
     private val note = TextView(activity).apply {
         textSize = Type.BODY
-        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        gravity = Gravity.CENTER_HORIZONTAL
         setPadding(24, 8, 24, 8)
     }
     private val meter = LevelMeterView(activity, scale = true)
     private val advice = TextView(activity).apply {
         textSize = Type.TITLE
         typeface = Type.STRONG
-        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        gravity = Gravity.CENTER_HORIZONTAL
     }
     private val advisor = InputAdvisor()
 
@@ -114,7 +115,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     private val size = TextView(activity).apply {
         textSize = Type.CAPTION
         setTextColor(Palette.TEXT_DIM)
-        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        gravity = Gravity.CENTER_HORIZONTAL
         setPadding(24, 4, 24, 12)
     }
 
