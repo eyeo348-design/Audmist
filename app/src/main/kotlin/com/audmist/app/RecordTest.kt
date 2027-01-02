@@ -74,6 +74,8 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     private val rates = microphoneRates().ifEmpty { listOf(48_000) }
     private var rate = choices.getInt("rate", phoneRate(activity) ?: 48_000).takeIf { it in rates } ?: rates.last()
     private var depth = BitDepth.entries.firstOrNull { it.name == choices.getString("depth", null) } ?: BitDepth.FLOAT32
+    private var channels = choices.getInt("channels", 1).coerceIn(1, 2)
+    private val channelsButton = button("") { chooseChannels() }
     private val rateButton = button("") { chooseRate() }
     private val depthButton = button("") { chooseDepth() }
     private val size = TextView(activity).apply {
@@ -91,7 +93,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     val panel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
-        for (view in listOf(status, meter, note, permission.view, pause, stop, open, delete, rateButton, depthButton, size, processed)) addView(view)
+        for (view in listOf(status, meter, note, permission.view, pause, stop, open, delete, channelsButton, rateButton, depthButton, size, processed)) addView(view)
     }
 
     private val tick = object : Runnable {
@@ -124,6 +126,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     internal fun show(recording: Boolean) {
         button.isEnabled = !recording
         processed.isEnabled = !recording
+        channelsButton.isEnabled = !recording
         rateButton.isEnabled = !recording
         depthButton.isEnabled = !recording
         for (view in listOf(status, meter, pause, stop)) view.visibility = if (recording) View.VISIBLE else View.GONE
@@ -142,17 +145,30 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
             current.clipped -> "الصوت تشبّع: ابعد الموبايل شوية"
             else -> "بيسجل… متخرجش من التطبيق"
         } + "\n${kind(current)}\nالمساحة تكفي ${lengthOf(recordableSeconds(folder.usableSpace, current.format, recording))} كمان" +
-            if (current.format.sampleRate == rate) "" else "\nالميكروفون ما قبلش \u2066$rate Hz\u2069"
+            (if (current.format.sampleRate == rate) "" else "\nالميكروفون ما قبلش \u2066$rate Hz\u2069") +
+            (if (current.format.channels == channels) "" else "\nالموبايل ما قبلش Stereo، فبيسجل Mono")
     }
 
     private fun showChoices() {
+        channelsButton.text = "القنوات: \u2066${named(channels)}\u2069 ▾"
         rateButton.text = "معدل العينات: \u2066$rate Hz\u2069 ▾"
         depthButton.text = "دقة العينة: \u2066${depth.label}\u2069 ▾"
-        val format = AudioFormat(rate, 1)
+        val format = AudioFormat(rate, channels)
         // Rounded up: better to be told more than it takes
         val megabytes = (bytesPerSecond(format, depth) * 60 + 999_999) / 1_000_000
         size.text = "حوالي $megabytes ميجا للدقيقة · المساحة تكفي " +
             lengthOf(recordableSeconds(activity.filesDir.usableSpace, format, depth))
+    }
+
+    private fun named(channels: Int) = if (channels == 2) "Stereo" else "Mono"
+
+    private fun chooseChannels() = choose(
+        "القنوات",
+        listOf("Mono — قناة واحدة، الأنسب للكلام", "Stereo — يمين وشمال، ضعف الحجم"),
+        channels - 1,
+    ) {
+        channels = it + 1
+        choices.edit().putInt("channels", channels).apply()
     }
 
     private fun chooseRate() = choose("معدل العينات", rates.map { "\u2066$it Hz\u2069 — ${use(it)}" }, rates.indexOf(rate)) {
@@ -204,7 +220,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         folder.mkdirs()
         val name = SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US).format(Date())
         val file = File(folder, "تسجيل $name.wav")
-        val opened = openMicrophone(activity, processed.isChecked, rate).flatMap { input ->
+        val opened = openMicrophone(activity, processed.isChecked, rate, channels).flatMap { input ->
             val sink = createRecording(file, input.format, depth)
             if (sink is Outcome.Failure) input.close()
             sink.map { Recorder(input, it) { folder.usableSpace } }
@@ -232,7 +248,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     }
 
     /** As Audacity heads a track: rate, channel and sample format of the file. */
-    private fun kind(current: Recorder) = "\u2066${current.format.sampleRate} Hz · Mono · ${recording.label}\u2069"
+    private fun kind(current: Recorder) = "\u2066${current.format.sampleRate} Hz · ${named(current.format.channels)} · ${recording.label}\u2069"
 
     private fun lengthOf(seconds: Long): String = when {
         seconds >= 3600 -> "حوالي ${seconds / 3600} ساعة"
@@ -257,7 +273,9 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         val saved = if (frames == 0L) "مفيش حاجة اتسجلت" else "اتحفظ $length"
         val how = if (frames == 0L) "" else "\n${kind(current)}" +
             if (recording == BitDepth.PCM16 || (current.isFloat && current.finerThan16Bit)) "" else "\nالميكروفون نفسه بيدّي دقة 16-bit على الموبايل ده"
-        note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + how
+        val twice = frames > 0 && current.format.channels == 2 && !current.channelsDiffer
+        val sides = if (twice) "\nالناحيتين طلعوا نفس الصوت: Mono يكفي ويوفّر نص المساحة" else ""
+        note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + how + sides
         failure?.let { AppLog.e("Record", "Ended early", it.cause) }
         AppLog.i("Record", "Recorded $frames frames")
     }

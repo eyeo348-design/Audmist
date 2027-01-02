@@ -14,6 +14,8 @@ class RecordingTest {
         var onBlock: (Int) -> Unit = {}
         private var next = 0
         var closed = false
+        /** Added to the right channel of a stereo input. */
+        var right = 0f
 
         override fun start() {}
 
@@ -25,6 +27,7 @@ class RecordingTest {
             }
             val level = levels[next++] ?: return -3
             target.fill(level)
+            if (format.channels == 2) for (i in 1 until target.size step 2) target[i] = level + right
             return target.size
         }
 
@@ -107,6 +110,20 @@ class RecordingTest {
         assertEquals(100L, recordableSeconds(free, mono, BitDepth.FLOAT32))
         assertEquals(200L, recordableSeconds(free, mono, BitDepth.PCM16))
         assertEquals(144_000L, bytesPerSecond(mono, BitDepth.PCM24))
+    }
+
+    @Test
+    fun tellsRealStereoFromOneSoundTwice() {
+        fun stereo(right: Float): Recorder {
+            val input = Script(AudioFormat(1_000, 2), listOf(0.5f))
+            input.right = right
+            val recorder = Recorder(input, Kept()) { Long.MAX_VALUE }
+            input.recorder = recorder
+            assertEquals(20L, recorder.run().frames)
+            return recorder
+        }
+        assertTrue(!stereo(0f).channelsDiffer)
+        assertTrue(stereo(0.1f).channelsDiffer)
     }
 
     @Test

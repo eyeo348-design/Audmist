@@ -94,6 +94,14 @@ class Recorder(
     var clipped = false
         private set
 
+    /**
+     * Left and right were not the same at some point. A phone with one
+     * microphone may accept stereo and hand the same sound to both.
+     */
+    @Volatile
+    var channelsDiffer = false
+        private set
+
     private val peaks = FloatArray(format.channels)
 
     /** The loudest of each channel since this was last asked, for the meter. */
@@ -132,6 +140,9 @@ class Recorder(
                 silent = zeros >= SILENT_AFTER_SECONDS * format.sampleRate
                 if (paused || count == 0) continue
                 if (loud >= CLIP_LEVEL) clipped = true
+                if (format.channels == 2 && !channelsDiffer) {
+                    channelsDiffer = (0 until count - 1 step 2).any { block[it] != block[it + 1] }
+                }
                 if (!finerThan16Bit) finerThan16Bit = (0 until count).any { block[it] * 32768f % 1f != 0f }
                 sink.write(block, count)
                 frames += read

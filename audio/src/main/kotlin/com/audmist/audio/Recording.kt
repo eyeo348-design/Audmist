@@ -33,14 +33,20 @@ fun phoneRate(context: Context): Int? = (context.getSystemService(Context.AUDIO_
     .getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
 
 /**
- * Opens the microphone in mono; the caller has the permission to record.
+ * Opens the microphone; the caller has the permission to record. Where [channels]
+ * or [rate] is refused, what the phone does give is opened: see the format.
  *
  * By default the sound is asked for as it is, without the phone's automatic
  * gain, through the source meant for speech recognition, which Android requires
  * to be left flat. [processed] asks for the phone's ordinary microphone, with
  * whatever the maker does to it.
  */
-fun openMicrophone(context: Context, processed: Boolean = false, rate: Int? = null): Outcome<RecordInput> = outcomeOf {
+fun openMicrophone(
+    context: Context,
+    processed: Boolean = false,
+    rate: Int? = null,
+    channels: Int = 1,
+): Outcome<RecordInput> = outcomeOf {
     val sources = if (processed) {
         listOf(MediaRecorder.AudioSource.MIC)
     } else {
@@ -50,11 +56,12 @@ fun openMicrophone(context: Context, processed: Boolean = false, rate: Int? = nu
     val rates = listOfNotNull(rate, phoneRate(context), 48_000, 44_100).distinct()
     val encodings = listOf(AndroidFormat.ENCODING_PCM_FLOAT, AndroidFormat.ENCODING_PCM_16BIT)
     var refusal: Exception? = null
-    for (rate in rates) for (source in sources) for (encoding in encodings) {
+    val counts = listOf(channels, 1).distinct()
+    for (count in counts) for (rate in rates) for (source in sources) for (encoding in encodings) {
         try {
-            val record = create(source, rate, encoding) ?: continue
-            AppLog.i("Record", "Microphone: source $source, $rate Hz, encoding $encoding")
-            return@outcomeOf MicInput(record, AudioFormat(rate, 1), encoding)
+            val record = create(source, rate, encoding, count) ?: continue
+            AppLog.i("Record", "Microphone: source $source, $rate Hz, encoding $encoding, $count channels")
+            return@outcomeOf MicInput(record, AudioFormat(rate, count), encoding)
         } catch (e: UnsupportedOperationException) {
             refusal = e
         } catch (e: IllegalArgumentException) {
@@ -65,8 +72,8 @@ fun openMicrophone(context: Context, processed: Boolean = false, rate: Int? = nu
 }
 
 @SuppressLint("MissingPermission")
-private fun create(source: Int, rate: Int, encoding: Int): AudioRecord? {
-    val channel = AndroidFormat.CHANNEL_IN_MONO
+private fun create(source: Int, rate: Int, encoding: Int, channels: Int): AudioRecord? {
+    val channel = if (channels == 2) AndroidFormat.CHANNEL_IN_STEREO else AndroidFormat.CHANNEL_IN_MONO
     val minimum = AudioRecord.getMinBufferSize(rate, channel, encoding)
     if (minimum <= 0) return null
     // Half a second of room: a slow phone may look away that long without losing sound
@@ -76,7 +83,7 @@ private fun create(source: Int, rate: Int, encoding: Int): AudioRecord? {
         .setAudioFormat(
             AndroidFormat.Builder().setEncoding(encoding).setSampleRate(rate).setChannelMask(channel).build(),
         )
-        .setBufferSizeInBytes(maxOf(minimum * 2, rate / 2 * sample))
+        .setBufferSizeInBytes(maxOf(minimum * 2, rate / 2 * sample * channels))
         .build()
     if (record.state == AudioRecord.STATE_INITIALIZED) return record
     record.release()
