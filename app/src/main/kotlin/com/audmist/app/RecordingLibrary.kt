@@ -205,7 +205,7 @@ class RecordingLibrary(
 
         sort.text = "${order.label} ▾"
         summary.text = if (picked.isEmpty()) {
-            "${all.size} تسجيل · ${sizeText(all.sumOf { it.length() })} · الفاضي ${sizeText(activity.filesDir.usableSpace)}" +
+            if (all.isEmpty()) "الفاضي ${sizeText(activity.filesDir.usableSpace)}" else "${all.size} تسجيل · ${sizeText(all.sumOf { it.length() })} · الفاضي ${sizeText(activity.filesDir.usableSpace)}" +
                 if (RecordingSession.take == null) "" else "\nفي تسجيل شغال دلوقتي: هيظهر لما ينتهي"
         } else {
             "محدد ${picked.size} · ${sizeText(picked.sumOf { File(files.folder, it).length() })}"

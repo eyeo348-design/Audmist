@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.SeekBar
 import com.audmist.ui.CrashActivity
 import com.audmist.ui.LevelMeterView
 import com.audmist.ui.LoadingCard
@@ -141,10 +142,12 @@ class ScreensTest {
             }
             click(activity, "تسجيلاتي")
             check(activity, "$phone full library")
-            fun titles() = everything(activity.window.decorView).filterIsInstance<TextView>()
+            val list = field(field(activity, "library")!!, "view") as View
+            fun titles() = everything(list).filterIsInstance<TextView>()
                 .filter { it.text.startsWith("تسجيل ") }.toList()
             (titles().first().parent as View).performClick()
             idle()
+            if (everything(list).none { it is SeekBar }) problems += "$phone: touching a recording opens nothing"
             check(activity, "$phone library with one opened")
             (titles().last().parent as View).performLongClick()
             idle()
