@@ -102,6 +102,11 @@ class Recorder(
     var channelsDiffer = false
         private set
 
+    /** The loudest sample written to the file. */
+    @Volatile
+    var highest = 0f
+        private set
+
     private val peaks = FloatArray(format.channels)
 
     /** The loudest of each channel since this was last asked, for the meter. */
@@ -140,6 +145,7 @@ class Recorder(
                 silent = zeros >= SILENT_AFTER_SECONDS * format.sampleRate
                 if (paused || count == 0) continue
                 if (loud >= CLIP_LEVEL) clipped = true
+                if (loud > highest) highest = loud
                 if (format.channels == 2 && !channelsDiffer) {
                     channelsDiffer = (0 until count - 1 step 2).any { block[it] != block[it + 1] }
                 }

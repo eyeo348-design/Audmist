@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -16,6 +17,12 @@ import com.audmist.audio.phoneRate
 import com.audmist.audio.openMicrophone
 import com.audmist.core.AppError
 import com.audmist.core.AppLog
+import com.audmist.core.CLIP_LEVEL
+import com.audmist.core.GOOD_INPUT_BOTTOM_DB
+import com.audmist.core.InputAdvisor
+import com.audmist.core.InputLevel
+import com.audmist.core.RecordSink
+import com.audmist.core.Samples
 import com.audmist.core.AudioFormat
 import com.audmist.core.BitDepth
 import com.audmist.core.bytesPerSecond
@@ -37,6 +44,14 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 private const val METER_MILLIS = 50L
+
+/** Where the sound goes while the microphone is only being tried. */
+private object Discarded : RecordSink {
+    override fun write(samples: FloatArray, count: Int) {}
+    override fun sync() {}
+    override fun finish() {}
+    override fun close() {}
+}
 
 /** Temporary tool for debug builds, until recording has its screen: records and hands the file to the editor. */
 class RecordTest(private val activity: Activity, private val player: PlayTest) {
@@ -64,7 +79,25 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         textAlignment = View.TEXT_ALIGNMENT_CENTER
         setPadding(24, 8, 24, 8)
     }
-    private val meter = LevelMeterView(activity)
+    private val meter = LevelMeterView(activity, scale = true)
+    private val advice = TextView(activity).apply {
+        textSize = Type.TITLE
+        typeface = Type.STRONG
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+    }
+    private val advisor = InputAdvisor()
+
+    /** Listening without keeping anything, as "Start Monitoring" of Audacity. */
+    private var monitor: Recorder? = null
+    private var monitorThread: Thread? = null
+
+    /** What the permission is being asked for. */
+    private var afterPermission: () -> Unit = {}
+
+    val monitorButton = Button(activity).apply {
+        text = "اختبر الميكروفون"
+        setOnClickListener { if (monitor == null) want { startMonitor() } else stopMonitor() }
+    }
     private val processed = CheckBox(activity).apply {
         text = "خلّي الموبايل يعالج الصوت (كتم الضوضاء بتاعه)"
         textSize = Type.BODY
@@ -89,17 +122,19 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     private val stop = button("إنهاء وحفظ") { recorder?.stop() }
     private val open = button("افتحه في المحرر") { last?.let { player.openFile(Uri.fromFile(it)) } }
     private val delete = button("امسح التسجيل") { delete() }
-    private val permission: MicPermission by lazy { MicPermission(activity) { start() } }
+    private val permission: MicPermission by lazy { MicPermission(activity) { afterPermission() } }
     val panel = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
-        for (view in listOf(status, meter, note, permission.view, pause, stop, open, delete, channelsButton, rateButton, depthButton, size, processed)) addView(view)
+        for (view in listOf(status, meter, advice, note, permission.view, pause, stop, open, delete, channelsButton, rateButton, depthButton, size, processed)) addView(view)
     }
 
     private val tick = object : Runnable {
         override fun run() {
-            val current = recorder ?: return
-            show(current)
+            val current = recorder
+            val listened = current ?: monitor ?: return
+            showLevel(listened)
+            if (current != null) show(current)
             panel.postDelayed(this, METER_MILLIS)
         }
     }
@@ -129,16 +164,15 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         channelsButton.isEnabled = !recording
         rateButton.isEnabled = !recording
         depthButton.isEnabled = !recording
-        for (view in listOf(status, meter, pause, stop)) view.visibility = if (recording) View.VISIBLE else View.GONE
+        for (view in listOf(status, pause, stop)) view.visibility = if (recording) View.VISIBLE else View.GONE
+        for (view in listOf(meter, advice)) view.visibility = if (recording || monitor != null) View.VISIBLE else View.GONE
+        monitorButton.isEnabled = !recording
         for (view in listOf(open, delete)) view.visibility = if (!recording && last != null) View.VISIBLE else View.GONE
     }
 
     private fun show(current: Recorder) {
         status.text = Timebase(current.format.sampleRate).format(current.frames)
         status.setTextColor(if (current.paused) Palette.TEXT_DIM else Palette.REMOVES)
-        val peaks = current.takePeaks()
-        // Clipping of the input is a little under the top of the meter's scale
-        meter.show(FloatArray(peaks.size) { if (peaks[it] >= com.audmist.core.CLIP_LEVEL) 1f else peaks[it] })
         note.text = when {
             current.silent -> "مفيش أي صوت داخل: ممكن مكالمة أو تطبيق تاني، أو الميكروفون مقفول من الإعدادات السريعة"
             current.paused -> "متوقف مؤقتًا"
@@ -147,6 +181,27 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         } + "\n${kind(current)}\nالمساحة تكفي ${lengthOf(recordableSeconds(folder.usableSpace, current.format, recording))} كمان" +
             (if (current.format.sampleRate == rate) "" else "\nالميكروفون ما قبلش \u2066$rate Hz\u2069") +
             (if (current.format.channels == channels) "" else "\nالموبايل ما قبلش Stereo، فبيسجل Mono")
+    }
+
+    private fun showLevel(from: Recorder) {
+        val peaks = from.takePeaks()
+        // Clipping of the input is a little under the top of the meter's scale
+        meter.show(FloatArray(peaks.size) { if (peaks[it] >= CLIP_LEVEL) 1f else peaks[it] })
+        val level = advisor.feed(peaks.maxOrNull() ?: 0f, SystemClock.elapsedRealtime())
+        advice.text = when (level) {
+            InputLevel.TOO_LOW -> "واطي جدًا — قرّب الموبايل"
+            InputLevel.LOW -> "واطي شوية — قرّب أكتر"
+            InputLevel.GOOD -> "المستوى مناسب ✓"
+            InputLevel.HOT -> "عالي — ابعد شوية"
+            InputLevel.CLIPPING -> "تشبّع! ابعد الموبايل"
+        }
+        advice.setTextColor(
+            when (level) {
+                InputLevel.GOOD -> Palette.MARKER
+                InputLevel.HOT, InputLevel.CLIPPING -> Palette.REMOVES
+                else -> Palette.ACCENT
+            },
+        )
     }
 
     private fun showChoices() {
@@ -205,9 +260,57 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
             .show()
     }
 
-    private fun record() {
+    private fun record() = want { start() }
+
+    private fun want(then: () -> Unit) {
         panel.visibility = View.VISIBLE
+        afterPermission = then
         permission.want()
+    }
+
+    private fun startMonitor() {
+        if (recorder != null || monitor != null) return
+        player.hush()
+        openMicrophone(activity, processed.isChecked, rate, channels).fold(
+            onSuccess = { input ->
+                val made = Recorder(input, Discarded) { Long.MAX_VALUE }
+                monitor = made
+                monitorThread = thread(name = "monitor") {
+                    val result = made.run()
+                    activity.runOnUiThread {
+                        // It ended by itself: the microphone failed
+                        if (monitor !== made) return@runOnUiThread
+                        stopMonitor()
+                        result.failure?.let { note.text = "الاختبار وقف: ${it.userMessage()}" }
+                    }
+                }
+                startMeter()
+                monitorButton.text = "أوقف الاختبار"
+                note.text = "بيسمع بس ومش بيسجل. اتكلم زي ما هتسجل، وخلّي القمة فوق الخط الأخضر"
+                show(recording = false)
+                panel.post(tick)
+            },
+            onFailure = { note.text = "الميكروفون ما اتفتحش: ${it.userMessage()}" },
+        )
+    }
+
+    private fun stopMonitor() {
+        val current = monitor ?: return
+        monitor = null
+        current.stop()
+        // The microphone is free again before anything else opens it
+        monitorThread?.join(500)
+        monitorThread = null
+        monitorButton.text = "اختبر الميكروفون"
+        note.text = ""
+        show(recording = false)
+    }
+
+    private fun startMeter() {
+        panel.removeCallbacks(tick)
+        meter.reset()
+        advisor.reset()
+        advice.text = ""
     }
 
     fun onPermission(requestCode: Int, results: IntArray) = permission.onResult(requestCode, results)
@@ -216,6 +319,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
 
     private fun start() {
         if (recorder != null) return
+        stopMonitor()
         player.hush()
         folder.mkdirs()
         val name = SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.US).format(Date())
@@ -229,7 +333,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
             onSuccess = { made ->
                 recorder = made
                 recording = depth
-                meter.reset()
+                startMeter()
                 pause.text = "إيقاف مؤقت"
                 show(recording = true)
                 activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -275,7 +379,17 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
             if (recording == BitDepth.PCM16 || (current.isFloat && current.finerThan16Bit)) "" else "\nالميكروفون نفسه بيدّي دقة 16-bit على الموبايل ده"
         val twice = frames > 0 && current.format.channels == 2 && !current.channelsDiffer
         val sides = if (twice) "\nالناحيتين طلعوا نفس الصوت: Mono يكفي ويوفّر نص المساحة" else ""
-        note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + how + sides
+        val loudest = if (current.highest > 0f) {
+            "\nأعلى قمة: \u2066%.1f dB\u2069".format(Locale.US, Samples.toDecibels(current.highest))
+        } else {
+            ""
+        }
+        val quiet = if (frames > 0 && Samples.toDecibels(current.highest) < GOOD_INPUT_BOTTOM_DB) {
+            "\nالصوت واطي: في المحرر دوس «جاهز» ← «أعلى صوت»"
+        } else {
+            ""
+        }
+        note.text = (if (failure == null) saved else "$saved — وقف لوحده: ${failure.userMessage()}") + loudest + quiet + how + sides
         failure?.let { AppLog.e("Record", "Ended early", it.cause) }
         AppLog.i("Record", "Recorded $frames frames")
     }
@@ -289,10 +403,12 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
 
     /** Recording behind other apps needs a service of its own, not made yet: leaving saves it. */
     fun onStop() {
+        stopMonitor()
         recorder?.stop()
     }
 
     fun close() {
+        stopMonitor()
         recorder?.stop()
         // A moment for the file to be closed whole
         worker?.join(500)

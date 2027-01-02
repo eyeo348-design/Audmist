@@ -36,6 +36,7 @@ class MainActivity : Activity() {
                 addView(player.button)
                 addView(player.syncButton)
                 addView(recorder.button)
+                addView(recorder.monitorButton)
             })
             layout.addView(recorder.panel)
             layout.addView(test.progress)

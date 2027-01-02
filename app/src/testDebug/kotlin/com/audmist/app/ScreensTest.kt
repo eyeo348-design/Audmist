@@ -13,6 +13,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ScrollView
 import android.widget.TextView
 import com.audmist.ui.CrashActivity
+import com.audmist.ui.LevelMeterView
 import com.audmist.ui.LoadingCard
 import com.audmist.ui.Palette
 import com.audmist.ui.LogsActivity
@@ -86,6 +87,21 @@ class ScreensTest {
         idle()
         click(activity, "تسجيل صوت")
         check(activity, "$phone microphone explained")
+        // As it looks while recording, with sound on both sides
+        val recording = field(activity, "recordTest")!!
+        (field(recording, "permission\$delegate") as Lazy<*>).value.let {
+            (field(it!!, "view") as View).visibility = View.GONE
+        }
+        recording.javaClass.declaredMethods.first { it.name.startsWith("show") && it.parameterTypes.contentEquals(arrayOf(Boolean::class.javaPrimitiveType)) }
+            .apply { isAccessible = true }.invoke(recording, true)
+        (field(recording, "meter") as LevelMeterView).show(floatArrayOf(0.4f, 0.15f))
+        (field(recording, "status") as TextView).text = "00:12.340"
+        val advice = field(recording, "advice") as TextView
+        advice.text = "المستوى مناسب ✓"
+        idle()
+        advice.requestRectangleOnScreen(Rect(0, 0, advice.width, advice.height), true)
+        idle()
+        check(activity, "$phone recording")
         controller.pause().stop().destroy()
     }
 
