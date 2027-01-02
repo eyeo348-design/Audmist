@@ -32,3 +32,14 @@ internal fun repairWav(file: File): Boolean = RandomAccessFile(file, "rw").use {
     }
     true
 }
+
+/** The frames the header of a file of ours tells of; null for any other file. */
+internal fun wavFrames(file: File): Long? = RandomAccessFile(file, "r").use { input ->
+    if (input.length() < HEADER) return null
+    val bytes = ByteArray(HEADER)
+    input.readFully(bytes)
+    val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val frame = header.getShort(32).toInt()
+    if (String(bytes, 36, 4, Charsets.US_ASCII) != "data" || frame <= 0) return null
+    (header.getInt(DATA_SIZE_AT).toLong() and 0xFFFF_FFFFL) / frame
+}

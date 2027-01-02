@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import com.audmist.audio.codec.WavRecording
 import com.audmist.audio.codec.repairWav
+import com.audmist.audio.codec.wavFrames
 import com.audmist.core.AppLog
 import com.audmist.core.AudioFormat
 import com.audmist.core.BitDepth
@@ -31,6 +32,14 @@ fun repairRecording(file: File): Boolean = try {
 } catch (e: IOException) {
     AppLog.e("Record", "Could not repair a recording", e)
     false
+}
+
+/** The frames a recording of this app holds, by its header; null when it cannot be read. */
+fun recordingLength(file: File): Long? = try {
+    wavFrames(file)
+} catch (e: IOException) {
+    AppLog.e("Record", "Could not read a recording", e)
+    null
 }
 
 /** Those of [RECORD_RATES] the phone says its microphone can be read at. Needs no permission. */

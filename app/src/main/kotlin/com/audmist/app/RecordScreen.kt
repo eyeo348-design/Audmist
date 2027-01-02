@@ -29,6 +29,7 @@ import com.audmist.audio.createRecording
 import com.audmist.audio.microphoneRates
 import com.audmist.audio.phoneRate
 import com.audmist.audio.repairRecording
+import com.audmist.audio.recordingLength
 import com.audmist.audio.openMicrophone
 import com.audmist.core.AppLog
 import com.audmist.core.CLIP_LEVEL
@@ -66,6 +67,8 @@ import kotlin.concurrent.thread
 
 private const val METER_MILLIS = 50L
 private const val ASK_TO_NOTIFY = 11
+/** The header of a WAV file and nothing after it. */
+private const val EMPTY_RECORDING_BYTES = 44L
 
 /** Where the sound goes while the microphone is only being tried. */
 private object Discarded : RecordSink {
@@ -339,23 +342,34 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         }
     }
 
+    private val journal = RecordingSession.journal(activity)
+
     private val onEnded: (RecordingSession.Ended) -> Unit = { ended(it) }
 
     init {
         RecordingSession.listener = onEnded
         val active = RecordingSession.take
         // Whole or not, what was left behind: never the one still being written
-        val left = folder.listFiles().orEmpty().filter { it != active?.file }
-        val rescued = left.count { repairRecording(it) }
-        val found = left.maxByOrNull { it.lastModified() }
-        if (found != null) {
-            last = found
-            note.text = "آخر تسجيل: ${found.nameWithoutExtension}" + when (rescued) {
-                0 -> ""
-                1 -> "\nفي تسجيل اتقطع قبل ما يتقفل، واسترجعنا اللي فيه"
-                else -> "\nاسترجعنا $rescued تسجيلات كانت اتقطعت"
+        val cut = ArrayList<File>()
+        for (file in folder.listFiles().orEmpty().filter { it != active?.file }) {
+            val mended = repairRecording(file)
+            if (!mended && journal.read(file.name) == null) continue
+            if (file.length() > EMPTY_RECORDING_BYTES) {
+                cut += file
+            } else {
+                // Killed before any sound got to it
+                file.delete()
+                journal.done(file.name)
             }
         }
+        val found = folder.listFiles().orEmpty().filter { it != active?.file }.maxByOrNull { it.lastModified() }
+        if (found != null) {
+            last = found
+            lastPauses = journal.read(found.name)?.marks.orEmpty()
+            note.text = "آخر تسجيل: ${found.nameWithoutExtension}" +
+                if (found in cut) "\nكان اتقطع قبل ما يتقفل، واسترجعنا اللي فيه" else ""
+        }
+        if (cut.isNotEmpty()) view.post { offer(cut.sortedByDescending { it.lastModified() }) }
         showChoices()
         refresh(recording = false)
         if (active != null) {
@@ -379,6 +393,53 @@ class RecordScreen(private val activity: Activity, private val player: PlayTest)
         refresh(recording = true)
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         view.post(tick)
+    }
+
+    /**
+     * What was got back, one at a time, newest first, as the recovery window of
+     * Audacity. One that is not decided about is offered again next time.
+     */
+    private fun offer(cut: List<File>) {
+        val file = cut.firstOrNull() ?: return
+        val rest = cut.drop(1)
+        val entry = journal.read(file.name)
+        val marks = entry?.marks.orEmpty()
+        val length = entry?.format?.let { format ->
+            // The note does not say the depth: the header of the file does not lie after the repair
+            recordingLength(file)?.let { "المدة ${Timebase(format.sampleRate).format(it)} · " }
+        }.orEmpty()
+        fun decided() = journal.done(file.name)
+        AlertDialog.Builder(activity)
+            .setTitle("تسجيل اتقطع ورجّعناه")
+            .setMessage(
+                "${file.nameWithoutExtension}\n$length${sizeText(file.length())}" +
+                    (if (marks.isEmpty()) "" else "\nوقفات: ${marks.size}") +
+                    if (rest.isEmpty()) "" else "\nوبعده كمان: ${rest.size}",
+            )
+            .setPositiveButton("افتحه في المحرر") { _, _ ->
+                decided()
+                hide()
+                player.openFile(Uri.fromFile(file), marks)
+            }
+            .setNeutralButton("خليه") { _, _ ->
+                decided()
+                offer(rest)
+            }
+            .setNegativeButton("امسحه") { _, _ ->
+                AlertDialog.Builder(activity)
+                    .setTitle("تمسحه نهائي؟")
+                    .setMessage(file.nameWithoutExtension)
+                    .setPositiveButton("امسح") { _, _ ->
+                        decided()
+                        if (file == last) delete() else file.delete()
+                        offer(rest)
+                    }
+                    .setNegativeButton("رجوع") { _, _ -> offer(cut) }
+                    .setCancelable(false)
+                    .show()
+            }
+            .show()
+            .setCanceledOnTouchOutside(false)
     }
 
     private fun button(label: String, action: () -> Unit) = Button(activity).apply {

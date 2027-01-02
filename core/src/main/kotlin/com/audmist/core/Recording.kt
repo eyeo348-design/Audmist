@@ -131,6 +131,9 @@ class Recorder(
     @Volatile
     var paused = false
 
+    /** Told of each join as it is made, on the recording thread. */
+    var onJoin: (Long) -> Unit = {}
+
     @Volatile
     private var stopping = false
 
@@ -252,6 +255,7 @@ class Recorder(
                 if (joins || unsynced >= format.sampleRate) {
                     unsynced = 0
                     sink.sync()
+                    if (joins) onJoin(frames)
                     if (freeBytes() < LEAST_FREE_BYTES) {
                         failure = AppError.NoSpaceLeft()
                         break
