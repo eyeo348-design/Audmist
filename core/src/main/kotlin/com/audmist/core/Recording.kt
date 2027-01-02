@@ -29,7 +29,13 @@ interface RecordSink : AutoCloseable {
  * How a recording ended. What was recorded is kept also after a [failure].
  * [pauses] are the frames where a pause joins what came before it to what came after.
  */
-data class RecordResult(val frames: Long, val failure: AppError? = null, val pauses: List<Long> = emptyList())
+data class RecordResult(
+    val frames: Long,
+    val failure: AppError? = null,
+    val pauses: List<Long> = emptyList(),
+    /** Stopped because one file takes no more. */
+    val reachedLimit: Boolean = false,
+)
 
 /** A 16-bit input never reaches 1.0: this near the top it has clipped. */
 const val CLIP_LEVEL = 0.999f
@@ -50,9 +56,47 @@ val RECORD_RATES = listOf(16_000, 22_050, 44_100, 48_000, 96_000)
 fun bytesPerSecond(format: AudioFormat, depth: BitDepth): Long =
     format.sampleRate.toLong() * format.channels * depth.bytes
 
-/** How long can still be recorded before the recorder stops for lack of room. */
-fun recordableSeconds(freeBytes: Long, format: AudioFormat, depth: BitDepth): Long =
-    (freeBytes - LEAST_FREE_BYTES).coerceAtLeast(0) / bytesPerSecond(format, depth)
+/** A WAV file counts its bytes in 32 bits: this is kept a little under that end. */
+const val LONGEST_RECORDING_BYTES = 4_000_000_000L
+
+/** Under this much time left, it is said in the colour of a warning. */
+const val LITTLE_TIME_LEFT_SECONDS = 300L
+
+private const val WAV_HEADER_BYTES = 44
+
+/** The size of the file holding [frames]. */
+fun recordingBytes(frames: Long, format: AudioFormat, depth: BitDepth): Long =
+    WAV_HEADER_BYTES + frames * format.channels * depth.bytes
+
+/** The most frames one file takes. */
+fun longestRecording(format: AudioFormat, depth: BitDepth): Long =
+    LONGEST_RECORDING_BYTES / (format.channels * depth.bytes)
+
+/**
+ * How long can still be recorded, into a file that already has [written] bytes:
+ * until the phone is nearly full, or the file is as long as a WAV can be.
+ */
+fun recordableSeconds(freeBytes: Long, format: AudioFormat, depth: BitDepth, written: Long = 0): Long =
+    minOf(freeBytes - LEAST_FREE_BYTES, LONGEST_RECORDING_BYTES - written).coerceAtLeast(0) /
+        bytesPerSecond(format, depth)
+
+/** A size as a person says it. Rounded up: better told more than it takes. */
+fun sizeText(bytes: Long): String = when {
+    bytes < 1_000_000 -> "أقل من 1 ميجا"
+    bytes < 1_000_000_000 -> "${(bytes + 999_999) / 1_000_000} ميجا"
+    else -> "${(bytes + 99_999_999) / 100_000_000 / 10.0} جيجا"
+}
+
+/** A length of time in its two largest parts. Rounded down: never promises more. */
+fun durationText(seconds: Long): String {
+    val hours = seconds / 3600
+    val minutes = seconds % 3600 / 60
+    return when {
+        hours > 0 -> "$hours ساعة" + if (minutes > 0) " و$minutes دقيقة" else ""
+        minutes > 0 -> "$minutes دقيقة"
+        else -> "$seconds ثانية"
+    }
+}
 
 /**
  * Moves sound from [input] to [sink] until told to stop. [run] belongs on a
@@ -66,6 +110,7 @@ class Recorder(
     private val input: RecordInput,
     private val sink: RecordSink,
     private val freeBytes: () -> Long,
+    private val maxFrames: Long = Long.MAX_VALUE,
 ) {
     val format = input.format
 
@@ -133,6 +178,7 @@ class Recorder(
         var unsynced = 0
         var zeros = 0L
         var held = false
+        var full = false
         val pauses = ArrayList<Long>()
         try {
             input.start()
@@ -155,6 +201,10 @@ class Recorder(
                 zeros = if (loud == 0f) zeros + read else 0
                 silent = zeros >= SILENT_AFTER_SECONDS * format.sampleRate
                 if (count == 0) continue
+                if (frames + read > maxFrames) {
+                    full = true
+                    break
+                }
                 val pausing = paused
                 if (pausing && held) continue
                 if (loud >= CLIP_LEVEL) clipped = true
@@ -206,7 +256,7 @@ class Recorder(
             AppLog.e("Record", "Closing failed", e)
         }
         // A pause that nothing followed joins nothing
-        return RecordResult(frames, failure, pauses.filter { it < frames })
+        return RecordResult(frames, failure, pauses.filter { it < frames }, full)
     }
 
     private fun fade(block: FloatArray, count: Int, rising: Boolean) {

@@ -96,6 +96,7 @@ class ScreensTest {
             .apply { isAccessible = true }.invoke(recording, true)
         (field(recording, "meter") as LevelMeterView).show(floatArrayOf(0.4f, 0.15f))
         (field(recording, "status") as TextView).text = "00:12.340"
+        (field(recording, "estimate") as TextView).text = "الملف 12 ميجا · فاضل 4 ساعة و50 دقيقة"
         val advice = field(recording, "advice") as TextView
         advice.text = "المستوى مناسب ✓"
         idle()

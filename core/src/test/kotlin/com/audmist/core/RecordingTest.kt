@@ -147,6 +147,36 @@ class RecordingTest {
     }
 
     @Test
+    fun stopsBeforeAFileIsTooLong() {
+        val input = Script(format, List(10) { 0.5f })
+        val recorder = Recorder(input, Kept(), { Long.MAX_VALUE }, maxFrames = 50)
+        input.recorder = recorder
+        val result = recorder.run()
+        assertEquals(40L, result.frames)
+        assertTrue(result.reachedLimit)
+    }
+
+    @Test
+    fun aRoomyPhoneStillEndsWhereAWavDoes() {
+        val loud = AudioFormat(96_000, 2)
+        assertEquals(5_208L, recordableSeconds(Long.MAX_VALUE, loud, BitDepth.FLOAT32))
+        assertEquals(1L, recordableSeconds(Long.MAX_VALUE, loud, BitDepth.FLOAT32, LONGEST_RECORDING_BYTES - 768_000))
+        assertEquals(500_000_000L, longestRecording(loud, BitDepth.FLOAT32))
+    }
+
+    @Test
+    fun saysSizesAndTimes() {
+        assertEquals(192_044L, recordingBytes(48_000, AudioFormat(48_000, 1), BitDepth.FLOAT32))
+        assertEquals("أقل من 1 ميجا", sizeText(999_999))
+        assertEquals("12 ميجا", sizeText(11_520_000))
+        assertEquals("3.2 جيجا", sizeText(3_150_000_000))
+        assertEquals("45 ثانية", durationText(45))
+        assertEquals("5 دقيقة", durationText(359))
+        assertEquals("4 ساعة و50 دقيقة", durationText(4 * 3600 + 50 * 60 + 59))
+        assertEquals("2 ساعة", durationText(7200))
+    }
+
+    @Test
     fun noticesSilenceAndClipping() {
         val (recorder, _, _) = record(listOf(1f) + List(110) { 0f })
         assertTrue(recorder.silent && recorder.clipped)
