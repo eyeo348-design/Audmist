@@ -22,6 +22,7 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
         SELECT_ALL, CLOSE, CUT, COPY, PASTE, DELETE, CROP, SILENCE, GAIN, FADE_IN, FADE_OUT,
         ADD_FILE, ADD_SILENCE, TRIM_START, TRIM_END, MARKERS, DRAG_SELECT,
         BACK, EXPORT, MORE, ZOOM_IN, ZOOM_OUT, ZOOM_ALL, ZOOM_SELECTION, PRESETS,
+        RECORD, STOP, MIC, SETTINGS,
     }
 
     override fun getIntrinsicWidth() = (24 * density).toInt()
@@ -40,6 +41,21 @@ class TransportIcon(private val sign: Sign, private val color: Int, private val 
         paint.strokeCap = Paint.Cap.ROUND
         paint.strokeJoin = Paint.Join.ROUND
         when (sign) {
+            Sign.RECORD -> canvas.drawCircle(12f, 12f, 8f, paint)
+            Sign.STOP -> canvas.drawRoundRect(RectF(5.5f, 5.5f, 18.5f, 18.5f), 2f, 2f, paint)
+            Sign.MIC -> {
+                canvas.drawRoundRect(RectF(9f, 2f, 15f, 14f), 3f, 3f, paint)
+                stroke()
+                canvas.drawArc(RectF(5f, 5f, 19f, 18f), 0f, 180f, false, paint)
+                lines(canvas, 12f, 18f, 12f, 21f, 8f, 21.5f, 16f, 21.5f)
+            }
+            // Three sliders
+            Sign.SETTINGS -> {
+                stroke()
+                lines(canvas, 3f, 6f, 21f, 6f, 3f, 12f, 21f, 12f, 3f, 18f, 21f, 18f)
+                paint.style = Paint.Style.FILL
+                for ((x, y) in listOf(15f to 6f, 8f to 12f, 13f to 18f)) canvas.drawCircle(x, y, 2.8f, paint)
+            }
             Sign.PLAY -> triangle(canvas, 8f, 5f, 20f, 12f, 8f, 19f)
             Sign.PAUSE -> {
                 canvas.drawRect(6.5f, 5f, 10.5f, 19f, paint)

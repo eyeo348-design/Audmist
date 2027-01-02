@@ -1,6 +1,17 @@
 package com.audmist.app
 
 import android.app.Activity
+import com.audmist.ui.RecordWaveView
+import android.window.OnBackInvokedDispatcher
+import android.window.OnBackInvokedCallback
+import android.widget.Space
+import android.widget.ScrollView
+import android.widget.FrameLayout
+import android.view.ViewGroup
+import android.util.TypedValue
+import android.os.Build
+import android.graphics.drawable.GradientDrawable
+import android.content.res.Configuration
 import android.app.AlertDialog
 import android.content.Context
 import android.net.Uri
@@ -59,8 +70,12 @@ private object Discarded : RecordSink {
     override fun close() {}
 }
 
-/** Temporary tool for debug builds, until recording has its screen: records and hands the file to the editor. */
-class RecordTest(private val activity: Activity, private val player: PlayTest) {
+/**
+ * The recording screen, as simple as a voice recorder: the time large, the sound
+ * scrolling under it, and one big button. What is set once is behind one sheet.
+ * Upright the buttons are at the foot; on its side in a column under the right thumb.
+ */
+class RecordScreen(private val activity: Activity, private val player: PlayTest) {
     private val folder = File(activity.filesDir, "recordings")
 
     private var recorder: Recorder? = null
@@ -72,16 +87,24 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     /** Where [last] was paused, while the app has not been closed since. */
     private var lastPauses: List<Long> = emptyList()
 
+    private val density = activity.resources.displayMetrics.density
+    private fun dp(value: Int) = (value * density).toInt()
+
+    /** The way in, on the home page. */
     val button = Button(activity).apply {
         text = "تسجيل صوت"
-        setOnClickListener { record() }
+        setOnClickListener { open() }
     }
 
     private val status = TextView(activity).apply {
-        textSize = Type.HEADLINE
-        gravity = Gravity.CENTER_HORIZONTAL
+        gravity = Gravity.CENTER
         fontFeatureSettings = "tnum"
+        textDirection = View.TEXT_DIRECTION_LTR
+        maxLines = 1
+        setAutoSizeTextTypeUniformWithConfiguration(Type.SMALLEST, Type.CLOCK.toInt(), 1, TypedValue.COMPLEX_UNIT_SP)
     }
+    private val wave = RecordWaveView(activity)
+    private var marked = 0
     private val note = TextView(activity).apply {
         textSize = Type.BODY
         gravity = Gravity.CENTER_HORIZONTAL
@@ -110,9 +133,8 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     /** What the permission is being asked for. */
     private var afterPermission: () -> Unit = {}
 
-    val monitorButton = Button(activity).apply {
-        text = "اختبر الميكروفون"
-        setOnClickListener { if (monitor == null) want { startMonitor() } else stopMonitor() }
+    private val monitorButton = sideButton("اختبر", TransportIcon.Sign.MIC) {
+        if (monitor == null) want { startMonitor() } else stopMonitor()
     }
     private val processed = CheckBox(activity).apply {
         text = "خلّي الموبايل يعالج الصوت (كتم الضوضاء بتاعه)"
@@ -134,15 +156,165 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         setPadding(24, 4, 24, 12)
     }
 
-    private val pause = button("إيقاف مؤقت") { togglePause() }
-    private val stop = button("إنهاء وحفظ") { recorder?.stop() }
-    private val open = button("افتحه في المحرر") { last?.let { player.openFile(Uri.fromFile(it), lastPauses) } }
-    private val delete = button("امسح التسجيل") { delete() }
+    private val pause = sideButton("إيقاف مؤقت", TransportIcon.Sign.PAUSE) { togglePause() }
+
+    /** The one big button: starts, and then ends and saves. */
+    private val main = Button(activity).apply {
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Palette.CLIPPED)
+        }
+        setOnClickListener { if (recorder == null) record() else recorder?.stop() }
+    }
+    private val openInEditor = button("افتحه في المحرر") {
+        val file = last ?: return@button
+        hide()
+        player.openFile(Uri.fromFile(file), lastPauses)
+    }
+    private val delete = button("امسح التسجيل") { askToDelete() }
     private val permission: MicPermission by lazy { MicPermission(activity) { afterPermission() } }
-    val panel = LinearLayout(activity).apply {
+    private val quality = button("") { showSettings() }
+    private val settingsButton = iconButton("إعدادات التسجيل", TransportIcon.Sign.SETTINGS) { showSettings() }
+
+    private val settings = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        for (view in listOf(channelsButton, rateButton, depthButton, size, processed)) addView(view)
+    }
+
+    private val content = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(12), 0, dp(12), dp(8))
+        val full = LinearLayout.LayoutParams.MATCH_PARENT
+        addView(quality, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        addView(status, LinearLayout.LayoutParams(full, dp(64)))
+        addView(estimate)
+        addView(wave, LinearLayout.LayoutParams(full, dp(88)))
+        addView(meter)
+        addView(advice)
+        addView(note)
+        addView(permission.view)
+        addView(openInEditor)
+        addView(delete)
+    }
+    private val scroll = ScrollView(activity).apply {
+        isFillViewport = true
+        addView(content)
+    }
+    private val controls = LinearLayout(activity).apply {
+        setBackgroundColor(Palette.DEEP)
+        gravity = Gravity.CENTER
+    }
+    private val body = LinearLayout(activity).apply {
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
+        isBaselineAligned = false
+    }
+
+    /** The whole screen, over the home page. */
+    val view = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
-        for (view in listOf(status, estimate, meter, advice, note, permission.view, pause, stop, open, delete, channelsButton, rateButton, depthButton, size, processed)) addView(view)
+        setBackgroundColor(Palette.BACKGROUND)
+        // Nothing under it is touched
+        isClickable = true
+        addView(LinearLayout(activity).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Palette.SURFACE)
+            addView(iconButton("رجوع", TransportIcon.Sign.BACK) { back() }, LinearLayout.LayoutParams(dp(52), dp(48)))
+            addView(TextView(activity).apply {
+                text = "تسجيل"
+                textSize = Type.TITLE
+                typeface = Type.STRONG
+                setPadding(dp(8), 0, dp(8), 0)
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(settingsButton, LinearLayout.LayoutParams(dp(52), dp(48)))
+        })
+        addView(body, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
+    private var backCallback: Any? = null
+
+    /** Again after the phone was turned. */
+    fun arrange() {
+        val sideways = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val full = LinearLayout.LayoutParams.MATCH_PARENT
+        body.removeAllViews()
+        controls.removeAllViews()
+        body.orientation = if (sideways) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        controls.orientation = if (sideways) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        // The floating LOG button of debug builds sits in the bottom right corner
+        controls.setPadding(0, dp(8), 0, dp(if (sideways) 40 else 8))
+        // The big one stays in the middle, with as much room on the other side
+        val room = Space(activity)
+        val side = LinearLayout.LayoutParams(dp(88), LinearLayout.LayoutParams.WRAP_CONTENT)
+        val big = LinearLayout.LayoutParams(dp(if (sideways) 64 else 80), dp(if (sideways) 64 else 80)).apply {
+            setMargins(dp(8), dp(4), dp(8), dp(4))
+        }
+        (monitorButton.parent as? ViewGroup)?.removeView(monitorButton)
+        (pause.parent as? ViewGroup)?.removeView(pause)
+        val first = FrameLayout(activity).apply {
+            addView(monitorButton)
+            addView(pause)
+        }
+        controls.addView(first, side)
+        controls.addView(main, big)
+        if (!sideways) controls.addView(room, LinearLayout.LayoutParams(dp(88), 1))
+        if (sideways) {
+            body.addView(scroll, LinearLayout.LayoutParams(0, full, 1f))
+            body.addView(controls, LinearLayout.LayoutParams(dp(112), full))
+        } else {
+            body.addView(scroll, LinearLayout.LayoutParams(full, 0, 1f))
+            body.addView(controls, LinearLayout.LayoutParams(full, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    private fun open() {
+        view.visibility = View.VISIBLE
+        arrange()
+        showChoices()
+        refresh(recorder != null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val callback = OnBackInvokedCallback { back() }
+            activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            backCallback = callback
+        }
+    }
+
+    private fun hide() {
+        stopMonitor()
+        view.visibility = View.GONE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            (backCallback as OnBackInvokedCallback?)?.let { activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+            backCallback = null
+        }
+    }
+
+    /** False when this screen is not the one shown. */
+    fun back(): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        if (recorder == null) {
+            hide()
+        } else {
+            // A stray swipe must not end a recording
+            AlertDialog.Builder(activity)
+                .setTitle("التسجيل لسه شغال")
+                .setPositiveButton("إنهاء وحفظ") { _, _ -> recorder?.stop() }
+                .setNegativeButton("كمّل التسجيل", null)
+                .show()
+        }
+        return true
+    }
+
+    private fun showSettings() {
+        (settings.parent as? ViewGroup)?.removeView(settings)
+        showChoices()
+        AlertDialog.Builder(activity)
+            .setTitle("إعدادات التسجيل")
+            .setView(ScrollView(activity).apply { addView(settings) })
+            .setPositiveButton("تمام", null)
+            .show()
     }
 
     private val tick = object : Runnable {
@@ -154,40 +326,82 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
                 show(current)
                 showEstimate(current)
             }
-            panel.postDelayed(this, METER_MILLIS)
+            if (current != null && current.pauseCount > marked) {
+                marked = current.pauseCount
+                wave.mark()
+            }
+            view.postDelayed(this, METER_MILLIS)
         }
     }
 
     init {
-        show(recording = false)
-        showChoices()
         // Also one that the app was killed in the middle of
         val found = folder.listFiles()?.maxByOrNull { it.lastModified() }
         if (found != null) {
             last = found
-            panel.visibility = View.VISIBLE
             note.text = "آخر تسجيل: ${found.nameWithoutExtension}"
-            show(recording = false)
         }
+        showChoices()
+        refresh(recording = false)
     }
 
     private fun button(label: String, action: () -> Unit) = Button(activity).apply {
         text = label
+        isAllCaps = false
         setOnClickListener { action() }
     }
 
-    /** Which of the buttons there are. */
-    internal fun show(recording: Boolean) {
+    private fun iconButton(label: String, sign: TransportIcon.Sign, action: () -> Unit) = Button(activity).apply {
+        contentDescription = label
+        tooltipText = label
+        foreground = TransportIcon(sign, Palette.TEXT, resources.displayMetrics.density)
+        background = null
+        setOnClickListener { action() }
+    }
+
+    /** A sign over its name, beside the big button. */
+    private fun sideButton(label: String, sign: TransportIcon.Sign, action: () -> Unit) = Button(activity).apply {
+        textSize = Type.CAPTION
+        isAllCaps = false
+        background = null
+        minWidth = 0
+        minimumWidth = 0
+        setPadding(0, 0, 0, 0)
+        label(this, label, sign)
+        setOnClickListener { action() }
+    }
+
+    private fun label(button: Button, text: String, sign: TransportIcon.Sign) {
+        button.text = text
+        button.setCompoundDrawablesWithIntrinsicBounds(
+            null, TransportIcon(sign, Palette.TEXT, activity.resources.displayMetrics.density), null, null,
+        )
+    }
+
+    /** What there is on the screen, idle or recording. */
+    internal fun refresh(recording: Boolean) {
         button.isEnabled = !recording
         processed.isEnabled = !recording
         channelsButton.isEnabled = !recording
         rateButton.isEnabled = !recording
         depthButton.isEnabled = !recording
-        for (view in listOf(status, estimate, pause, stop)) view.visibility = if (recording) View.VISIBLE else View.GONE
         for (view in listOf(meter, advice)) view.visibility = if (recording || monitor != null) View.VISIBLE else View.GONE
-        monitorButton.isEnabled = !recording
-        size.visibility = if (recording) View.GONE else View.VISIBLE
-        for (view in listOf(open, delete)) view.visibility = if (!recording && last != null) View.VISIBLE else View.GONE
+        monitorButton.visibility = if (recording) View.GONE else View.VISIBLE
+        pause.visibility = if (recording) View.VISIBLE else View.GONE
+        settingsButton.isEnabled = !recording
+        settingsButton.alpha = if (recording) 0.4f else 1f
+        quality.isEnabled = !recording
+        main.contentDescription = if (recording) "إنهاء وحفظ" else "ابدأ التسجيل"
+        main.foreground = TransportIcon(
+            if (recording) TransportIcon.Sign.STOP else TransportIcon.Sign.RECORD, Palette.TEXT, density * 1.5f,
+        )
+        if (!recording) {
+            status.text = "00:00.000"
+            status.setTextColor(Palette.TEXT_DIM)
+            status.alpha = 1f
+            showRoom()
+        }
+        for (view in listOf(openInEditor, delete)) view.visibility = if (!recording && last != null) View.VISIBLE else View.GONE
     }
 
     private fun show(current: Recorder) {
@@ -206,8 +420,18 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
             (if (current.format.channels == channels) "" else "\nالموبايل ما قبلش Stereo، فبيسجل Mono")
     }
 
+    /** Before a recording: how much there is room for. */
+    private fun showRoom() {
+        val format = AudioFormat(rate, channels)
+        val free = activity.filesDir.usableSpace
+        val left = recordableSeconds(free, format, depth)
+        estimate.text = "الفاضي ${sizeText(free)} — يكفي تسجيل ${durationText(left)}"
+        estimate.setTextColor(if (left < LITTLE_TIME_LEFT_SECONDS) Palette.REMOVES else Palette.TEXT_DIM)
+    }
+
     private fun showLevel(from: Recorder) {
         val peaks = from.takePeaks()
+        if (!from.paused) wave.add(peaks.maxOrNull() ?: 0f)
         // Clipping of the input is a little under the top of the meter's scale
         meter.show(FloatArray(peaks.size) { if (peaks[it] >= CLIP_LEVEL) 1f else peaks[it] })
         val level = advisor.feed(peaks.maxOrNull() ?: 0f, SystemClock.elapsedRealtime())
@@ -243,13 +467,10 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         channelsButton.text = "القنوات: \u2066${named(channels)}\u2069 ▾"
         rateButton.text = "معدل العينات: \u2066$rate Hz\u2069 ▾"
         depthButton.text = "دقة العينة: \u2066${depth.label}\u2069 ▾"
-        val format = AudioFormat(rate, channels)
-        val second = bytesPerSecond(format, depth)
-        val free = activity.filesDir.usableSpace
-        val left = recordableSeconds(free, format, depth)
-        size.text = "الدقيقة ≈ ${sizeText(second * 60)} · 10 دقايق ≈ ${sizeText(second * 600)} · الساعة ≈ ${sizeText(second * 3600)}\n" +
-            "الفاضي ${sizeText(free)} — يكفي تسجيل ${durationText(left)}"
-        size.setTextColor(if (left < LITTLE_TIME_LEFT_SECONDS) Palette.REMOVES else Palette.TEXT_DIM)
+        val second = bytesPerSecond(AudioFormat(rate, channels), depth)
+        size.text = "الدقيقة ≈ ${sizeText(second * 60)} · 10 دقايق ≈ ${sizeText(second * 600)} · الساعة ≈ ${sizeText(second * 3600)}"
+        quality.text = "\u2066$rate Hz · ${named(channels)} · ${depth.label}\u2069 ▾"
+        if (recorder == null) showRoom()
     }
 
     private fun named(channels: Int) = if (channels == 2) "Stereo" else "Mono"
@@ -300,7 +521,6 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     private fun record() = want { start() }
 
     private fun want(then: () -> Unit) {
-        panel.visibility = View.VISIBLE
         afterPermission = then
         permission.want()
     }
@@ -322,10 +542,10 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
                     }
                 }
                 startMeter()
-                monitorButton.text = "أوقف الاختبار"
+                label(monitorButton, "أوقف", TransportIcon.Sign.STOP)
                 note.text = "بيسمع بس ومش بيسجل. اتكلم زي ما هتسجل، وخلّي القمة فوق الخط الأخضر"
-                show(recording = false)
-                panel.post(tick)
+                refresh(recording = false)
+                view.post(tick)
             },
             onFailure = { note.text = "الميكروفون ما اتفتحش: ${it.userMessage()}" },
         )
@@ -338,13 +558,15 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         // The microphone is free again before anything else opens it
         monitorThread?.join(500)
         monitorThread = null
-        monitorButton.text = "اختبر الميكروفون"
+        label(monitorButton, "اختبر", TransportIcon.Sign.MIC)
         note.text = ""
-        show(recording = false)
+        refresh(recording = false)
     }
 
     private fun startMeter() {
-        panel.removeCallbacks(tick)
+        view.removeCallbacks(tick)
+        wave.reset()
+        marked = 0
         meter.reset()
         advisor.reset()
         advice.text = ""
@@ -377,15 +599,15 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
                 startMeter()
                 estimate.text = ""
                 estimatedAt = 0
-                pause.text = "إيقاف مؤقت"
-                show(recording = true)
+                label(pause, "إيقاف مؤقت", TransportIcon.Sign.PAUSE)
+                refresh(recording = true)
                 activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 worker = thread(name = "record") {
                     android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
                     val result = made.run()
                     activity.runOnUiThread { ended(file, made, result) }
                 }
-                panel.post(tick)
+                view.post(tick)
             },
             onFailure = {
                 AppLog.e("Record", "Could not start", it.cause)
@@ -400,7 +622,11 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
     private fun togglePause() {
         val current = recorder ?: return
         current.paused = !current.paused
-        pause.text = if (current.paused) "كمّل التسجيل" else "إيقاف مؤقت"
+        if (current.paused) {
+            label(pause, "كمّل", TransportIcon.Sign.PLAY)
+        } else {
+            label(pause, "إيقاف مؤقت", TransportIcon.Sign.PAUSE)
+        }
     }
 
     private fun ended(file: File, current: Recorder, result: RecordResult) {
@@ -416,7 +642,7 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
             lastPauses = result.pauses
         }
         status.alpha = 1f
-        show(recording = false)
+        refresh(recording = false)
         showChoices()
         val length = Timebase(current.format.sampleRate).format(frames)
         val saved = if (frames == 0L) {
@@ -445,10 +671,19 @@ class RecordTest(private val activity: Activity, private val player: PlayTest) {
         AppLog.i("Record", "Recorded $frames frames")
     }
 
+    private fun askToDelete() {
+        AlertDialog.Builder(activity)
+            .setTitle("تمسح التسجيل؟")
+            .setMessage(last?.nameWithoutExtension)
+            .setPositiveButton("امسح") { _, _ -> delete() }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun delete() {
         last?.delete()
         last = null
-        show(recording = false)
+        refresh(recording = false)
         showChoices()
         note.text = "اتمسح"
     }

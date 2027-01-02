@@ -14,7 +14,7 @@ import com.audmist.ui.homeView
 class MainActivity : Activity() {
     private var decodeTest: DecodeTest? = null
     private var playTest: PlayTest? = null
-    private var recordTest: RecordTest? = null
+    private var recordScreen: RecordScreen? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,16 +29,14 @@ class MainActivity : Activity() {
         if (BuildConfig.DEBUG) {
             val test = DecodeTest(this).also { decodeTest = it }
             val player = PlayTest(this).also { playTest = it }
-            val recorder = RecordTest(this, player).also { recordTest = it }
+            val recorder = RecordScreen(this, player).also { recordScreen = it }
             layout.addView(AdaptiveColumns(this).apply {
                 addView(test.button)
                 addView(test.formatsButton)
                 addView(player.button)
                 addView(player.syncButton)
                 addView(recorder.button)
-                addView(recorder.monitorButton)
             })
-            layout.addView(recorder.panel)
             layout.addView(test.progress)
             layout.addView(player.panel)
             layout.addView(test.result)
@@ -63,6 +61,7 @@ class MainActivity : Activity() {
                 it.page = page
                 for (editor in it.editorViews) addView(editor)
             }
+            recordScreen?.let { addView(it.view) }
         })
     }
 
@@ -75,7 +74,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     @Suppress("DEPRECATION", "GestureBackNavigation")
     override fun onBackPressed() {
-        if (playTest?.back() != true) super.onBackPressed()
+        if (recordScreen?.back() != true && playTest?.back() != true) super.onBackPressed()
     }
 
     // No change of the phone restarts the screen (see the manifest): it only changes the layout
@@ -83,6 +82,7 @@ class MainActivity : Activity() {
         super.onConfigurationChanged(newConfig)
         playTest?.noteEdits("Screen changed and kept")
         playTest?.arrange()
+        recordScreen?.arrange()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -93,12 +93,12 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        recordTest?.onPermission(requestCode, grantResults)
+        recordScreen?.onPermission(requestCode, grantResults)
     }
 
     override fun onResume() {
         super.onResume()
-        recordTest?.onResume()
+        recordScreen?.onResume()
     }
 
     override fun onStart() {
@@ -108,14 +108,14 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        recordTest?.onStop()
+        recordScreen?.onStop()
         playTest?.onStop()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         playTest?.noteEdits("Screen destroyed")
-        recordTest?.close()
+        recordScreen?.close()
         playTest?.close()
         decodeTest?.close()
     }

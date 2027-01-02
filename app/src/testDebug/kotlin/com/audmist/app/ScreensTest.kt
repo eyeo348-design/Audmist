@@ -19,6 +19,7 @@ import com.audmist.ui.Palette
 import com.audmist.ui.LogsActivity
 import com.audmist.ui.Problem
 import com.audmist.ui.ProblemStrip
+import com.audmist.ui.RecordWaveView
 import com.audmist.ui.StatusStrip
 import com.audmist.ui.TimelineView
 import java.io.ByteArrayOutputStream
@@ -78,7 +79,7 @@ class ScreensTest {
         assertTrue("LAYOUT ${problems.size} problems\n" + problems.joinToString("\n") { "LAYOUT $it" }, problems.isEmpty())
     }
 
-    /** What is said after the microphone was refused once. */
+    /** The recording screen: waiting, after a refusal, recording, and its settings. */
     private fun microphone(phone: String) {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val activity = controller.get()
@@ -86,21 +87,26 @@ class ScreensTest {
             .setShouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO, true)
         idle()
         click(activity, "تسجيل صوت")
-        check(activity, "$phone microphone explained")
-        // As it looks while recording, with sound on both sides
-        val recording = field(activity, "recordTest")!!
-        (field(recording, "permission\$delegate") as Lazy<*>).value.let {
-            (field(it!!, "view") as View).visibility = View.GONE
-        }
-        recording.javaClass.declaredMethods.first { it.name.startsWith("show") && it.parameterTypes.contentEquals(arrayOf(Boolean::class.javaPrimitiveType)) }
-            .apply { isAccessible = true }.invoke(recording, true)
-        (field(recording, "meter") as LevelMeterView).show(floatArrayOf(0.4f, 0.15f))
-        (field(recording, "status") as TextView).text = "00:12.340"
-        (field(recording, "estimate") as TextView).text = "الملف 12 ميجا · فاضل 4 ساعة و50 دقيقة"
-        val advice = field(recording, "advice") as TextView
-        advice.text = "المستوى مناسب ✓"
+        check(activity, "$phone record screen")
+        click(activity, "إعدادات التسجيل")
+        val sheet = ShadowAlertDialog.getLatestAlertDialog()
+        check(activity, "$phone record settings", sheet.window!!.decorView)
+        sheet.dismiss()
         idle()
-        advice.requestRectangleOnScreen(Rect(0, 0, advice.width, advice.height), true)
+        click(activity, "ابدأ التسجيل")
+        check(activity, "$phone microphone explained")
+        click(activity, "مش دلوقتي")
+        // As it looks while recording, with sound on both sides
+        val screen = field(activity, "recordScreen") as RecordScreen
+        screen.refresh(true)
+        val wave = field(screen, "wave") as RecordWaveView
+        for (i in 0 until 120) wave.add(0.1f + 0.7f * ((i * 7) % 13) / 13f)
+        wave.mark()
+        for (i in 0 until 20) wave.add(0.4f)
+        (field(screen, "meter") as LevelMeterView).show(floatArrayOf(0.4f, 0.15f))
+        (field(screen, "status") as TextView).text = "00:12.340"
+        (field(screen, "estimate") as TextView).text = "الملف 12 ميجا · فاضل 4 ساعة و50 دقيقة"
+        (field(screen, "advice") as TextView).text = "المستوى مناسب ✓"
         idle()
         check(activity, "$phone recording")
         controller.pause().stop().destroy()
@@ -130,7 +136,7 @@ class ScreensTest {
 
     /** Draws the screen and prints it, to be looked at from the log of the build. */
     private fun shot(screen: String, root: View) {
-        if ("h426dp" !in screen && "w426dp" !in screen) return
+        if (listOf("h426dp", "w426dp", "h800dp", "w800dp").none { it in screen }) return
         if (root.width <= 0 || root.height <= 0) return
         val whole = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(whole)

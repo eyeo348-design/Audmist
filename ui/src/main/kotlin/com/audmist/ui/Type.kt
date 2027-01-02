@@ -24,6 +24,8 @@ object Type {
     /** A number read while a finger works. */
     const val READOUT = 18f
     const val HEADLINE = 24f
+    /** The running time of a recording, read from an arm's length. */
+    const val CLOCK = 48f
     /** Numbers may shrink to this to stay whole on one line. */
     const val SMALLEST = 10
 

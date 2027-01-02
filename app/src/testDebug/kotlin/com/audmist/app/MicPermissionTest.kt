@@ -35,7 +35,7 @@ class MicPermissionTest {
             shadowOf(activity.packageManager).setShouldShowRequestPermissionRationale(microphone, value)
         }
         fun idle() = shadowOf(Looper.getMainLooper()).idle()
-        fun button(label: String) = buttons(activity.window.decorView).firstOrNull { it.text.toString() == label }
+        fun button(label: String) = buttons(activity.window.decorView).firstOrNull { it.text.toString().ifEmpty { it.contentDescription?.toString().orEmpty() } == label }
         fun press(label: String) {
             assertNotNull(label, button(label))
             button(label)!!.performClick()
@@ -48,7 +48,10 @@ class MicPermissionTest {
         // Opening the app asks for nothing
         assertNull(shadowOf(activity).lastRequestedPermission)
 
+        // The screen first: still nothing is asked
         press("تسجيل صوت")
+        assertNull(shadowOf(activity).lastRequestedPermission)
+        press("ابدأ التسجيل")
         assertEquals(microphone, shadowOf(activity).lastRequestedPermission.requestedPermissions.single())
 
         rationale(true)
@@ -57,12 +60,12 @@ class MicPermissionTest {
         press("مش دلوقتي")
         assertNull(button("اسمح بالميكروفون"))
 
-        press("تسجيل صوت")
+        press("ابدأ التسجيل")
         press("اسمح بالميكروفون")
         rationale(false)
         refuse()
         assertNotNull(button("افتح الإعدادات"))
-        press("تسجيل صوت")
+        press("ابدأ التسجيل")
         assertNotNull(button("حاول تاني"))
     }
 }

@@ -88,7 +88,7 @@ class MicPermission(private val activity: Activity, private val granted: () -> U
     fun onResume() {
         if (view.visibility != View.VISIBLE || !allowed) return
         memory.edit().remove(REFUSED).apply()
-        show("الإذن اتفعّل — دوس «تسجيل صوت» وابدأ", null, null)
+        show("الإذن اتفعّل — دوس زرار التسجيل وابدأ", null, null)
     }
 
     private fun ask() {
