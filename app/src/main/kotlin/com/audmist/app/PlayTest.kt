@@ -671,8 +671,10 @@ class PlayTest(private val activity: Activity) {
      * shrinking to fit. A tap types them.
      */
     private fun writeSelection(compact: Boolean) {
-        val between = if (compact && !turned) "   " else "\n"
-        selectionLabel.maxLines = if (compact && !turned) 1 else 2
+        // Beside the name it takes two lines; with a line to itself, one
+        val stacked = turned && activity.resources.configuration.smallestScreenWidthDp >= 360
+        val between = if (compact && !stacked) "   " else "\n"
+        selectionLabel.maxLines = if (compact && !stacked) 1 else 2
         if (compact) {
             selectionLabel.setAutoSizeTextTypeUniformWithConfiguration(Type.SMALLEST, Type.BODY.toInt(), 1, TypedValue.COMPLEX_UNIT_SP)
         } else {

@@ -270,7 +270,9 @@ class ScreensTest {
         }
         for (wave in views.filterIsInstance<TimelineView>()) {
             waves += wave.height
-            if (wave.height < 0.5 * root.height) problems += "$screen: the wave has less than half the height"
+            // The bars cannot shrink under a finger, so a tiny screen leaves the wave less
+            val share = if (activity.resources.configuration.smallestScreenWidthDp < 360) 0.38 else 0.5
+            if (wave.height < share * root.height) problems += "$screen: the wave has less than $share of the height"
             println("SCREENS $screen: wave ${(wave.height / dp).toInt()} of ${(root.height / dp).toInt()}dp")
             if (wave.height < 110 * dp) problems += "$screen: the wave is only ${(wave.height / dp).toInt()}dp high"
         }

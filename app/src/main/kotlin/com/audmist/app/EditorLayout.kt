@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
 
@@ -95,7 +96,7 @@ class EditorLayout(
     export: Tool,
     /** Opens the sheet of everything else. */
     more: Tool,
-    flag: Tool,
+    private val flag: Tool,
     /** Held to hear the sound before it was worked on. */
     private val compare: HoldTool,
     /** Down the side of the wave, or in a row under it: how much of the sound is on screen. */
@@ -103,13 +104,16 @@ class EditorLayout(
     fitSelection: Tool,
     height: Tool,
     display: Tool,
-    transport: List<Tool>,
-    afterPlay: List<Tool>,
+    private val transport: List<Tool>,
+    private val afterPlay: List<Tool>,
     private val plain: ToolSet,
     private val selecting: ToolSet,
 ) {
     private val density = context.resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).toInt()
+
+    /** A screen narrower than 360dp either way: what has another way in makes room for the wave. */
+    private val tiny = context.resources.configuration.smallestScreenWidthDp < 360
 
     private val title = TextView(context).apply {
         textSize = Type.TITLE
@@ -185,7 +189,7 @@ class EditorLayout(
 
     init {
         waveSlot.addView(preparingSlot, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply {
-            setMargins(dp(24), dp(56), dp(24), 0)
+            setMargins(dp(if (tiny) 8 else 24), dp(if (tiny) 4 else 56), dp(if (tiny) 8 else 24), 0)
         })
     }
 
@@ -225,14 +229,16 @@ class EditorLayout(
             addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(waveSlot, LinearLayout.LayoutParams(MATCH, 0, 1f))
             addView(meter, LinearLayout.LayoutParams(MATCH, WRAP))
-            addView(seekSlot, LinearLayout.LayoutParams(MATCH, WRAP))
+            // The ruler moves along the file too
+            if (!tiny) addView(seekSlot, LinearLayout.LayoutParams(MATCH, WRAP))
             // One row for what changes the sound's history and how much of it shows
             addView(row().apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(undoSlot, share(1f))
                 addView(redoSlot, share(1f))
                 addView(divider())
-                for (one in zoomButtons) addView(one, share(1f))
+                // The one with a word is given the room of its word
+                for (one in zoomButtons) addView(one, share(if (one === displayButton) 1.5f else 1f))
             })
             addView(toolbar, LinearLayout.LayoutParams(MATCH, WRAP))
             // The transport is a bar of its own at the very foot, under the thumb
@@ -240,37 +246,43 @@ class EditorLayout(
                 setBackgroundColor(Palette.DEEP)
                 gravity = Gravity.CENTER_VERTICAL
                 // Room for the floating LOG button, and as much again: play stays in the middle
-                setPadding(dp(48), dp(4), dp(48), dp(4))
+                setPadding(dp(if (tiny) 8 else 48), dp(4), dp(if (tiny) 40 else 48), dp(4))
                 addView(loopSlot, share(1f))
                 for (tool in transport) addView(button(tool), share(1f))
                 addView(playSlot, LinearLayout.LayoutParams(dp(64), WRAP))
                 for (tool in afterPlay + flag) addView(button(tool), share(1f))
             })
         } else {
-            top.addView(button(back), LinearLayout.LayoutParams(dp(52), WRAP))
+            val key = if (tiny) 40 else 52
+            top.addView(button(back), LinearLayout.LayoutParams(dp(key), WRAP))
             // What is selected gets as much room as the name: the buttons need no more than a finger
             top.addView(name, share(1f))
-            top.addView(selectionSlot, share(1f))
-            top.addView(compareButton, LinearLayout.LayoutParams(dp(52), WRAP))
-            top.addView(redoSlot, LinearLayout.LayoutParams(dp(52), WRAP))
-            top.addView(undoSlot, LinearLayout.LayoutParams(dp(52), WRAP))
-            top.addView(exportButton, LinearLayout.LayoutParams(dp(48), WRAP))
-            top.addView(button(more), LinearLayout.LayoutParams(dp(48), WRAP))
+            if (!tiny) top.addView(selectionSlot, share(1f))
+            top.addView(compareButton, LinearLayout.LayoutParams(dp(if (tiny) 44 else 52), WRAP))
+            top.addView(redoSlot, LinearLayout.LayoutParams(dp(key), WRAP))
+            top.addView(undoSlot, LinearLayout.LayoutParams(dp(key), WRAP))
+            // Export is not built yet: its place is the first to go
+            if (!tiny) top.addView(exportButton, LinearLayout.LayoutParams(dp(48), WRAP))
+            top.addView(button(more), LinearLayout.LayoutParams(dp(if (tiny) 40 else 48), WRAP))
+            // No room beside the name: a thin line of its own
+            if (tiny) addView(selectionSlot, LinearLayout.LayoutParams(MATCH, WRAP))
 
             addView(markerSlot, LinearLayout.LayoutParams(MATCH, WRAP))
             // Zoom and fit beside the wave, under the right thumb, as few pixels wide as will do
             addView(LinearLayout(context).apply {
                 isBaselineAligned = false
                 addView(waveSlot, LinearLayout.LayoutParams(0, MATCH, 1f))
-                addView(LinearLayout(context).apply {
+                val column = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     setBackgroundColor(Palette.SURFACE)
-                    // They share the height of the wave, whatever it is
+                    // They share the height of the wave; on a tiny screen they keep theirs and scroll
                     for (one in zoomButtons) {
                         one.minimumHeight = 0
-                        addView(one, LinearLayout.LayoutParams(MATCH, 0, 1f))
+                        addView(one, LinearLayout.LayoutParams(MATCH, if (tiny) dp(40) else 0, if (tiny) 0f else 1f))
                     }
-                }, LinearLayout.LayoutParams(dp(56), MATCH))
+                }
+                val beside = if (tiny) ScrollView(context).apply { addView(column) } else column
+                addView(beside, LinearLayout.LayoutParams(dp(56), MATCH))
             }, LinearLayout.LayoutParams(MATCH, 0, 1f))
             addView(meter, LinearLayout.LayoutParams(MATCH, WRAP))
             // One bar under the wave: the transport stays, the tools scroll beside it
@@ -278,7 +290,13 @@ class EditorLayout(
                 setBackgroundColor(Palette.SURFACE)
                 gravity = Gravity.CENTER_VERTICAL
                 // The floating LOG button sits in this corner
-                setPadding(0, 0, dp(48), 0)
+                setPadding(0, 0, dp(if (tiny) 40 else 48), 0)
+                // On a tiny screen only play stays: the rest of the transport scrolls after the tools
+                if (tiny) {
+                    addView(playSlot, LinearLayout.LayoutParams(dp(52), WRAP))
+                    addView(toolbar, share(1f))
+                    return@apply
+                }
                 addView(loopSlot, LinearLayout.LayoutParams(dp(40), WRAP))
                 for (tool in transport) addView(button(tool), LinearLayout.LayoutParams(dp(40), WRAP))
                 addView(playSlot, LinearLayout.LayoutParams(dp(52), WRAP))
@@ -303,16 +321,16 @@ class EditorLayout(
         borrow(time, timeSlot, dp(32))
         borrow(preparing, preparingSlot)
         // On its side it takes two lines, beside the taller name and time
-        borrow(selectionLabel, selectionSlot, dp(if (upright) 32 else 44))
+        borrow(selectionLabel, selectionSlot, dp(if (upright) 32 else if (tiny) 24 else 44))
         borrow(undo, undoSlot)
         borrow(redo, redoSlot)
         borrow(markers, markerSlot)
         borrow(wave, waveSlot, MATCH)
         // Round, and the largest thing on the bar
-        val size = dp(if (upright) 56 else 44)
+        val size = dp(if (!upright) 44 else if (tiny) 48 else 56)
         borrow(play, playSlot, size, size)
         borrow(loop, loopSlot)
-        if (upright) borrow(seek, seekSlot)
+        if (upright && !tiny) borrow(seek, seekSlot)
         view.visibility = View.VISIBLE
     }
 
@@ -321,6 +339,11 @@ class EditorLayout(
         // Last taken, first returned: the places are counted as they were
         for (back in returns.asReversed()) back()
         returns.clear()
+    }
+
+    /** What follows the tools on a tiny screen held on its side. */
+    private val extras: List<View> by lazy {
+        if (!tiny || upright) emptyList() else listOf<View>(loopSlot) + (transport + afterPlay + flag).map { button(it) }
     }
 
     /** Only the tools that can act on what there is now. */
@@ -344,6 +367,8 @@ class EditorLayout(
         }
         // Which set the bar holds is seen from across the room: blue is the selection's
         toolbar.setBackgroundColor(if (hasSelection) Palette.SELECTING else Palette.SURFACE)
+        if (extras.isNotEmpty()) tools.addView(divider())
+        for (one in extras) tools.addView(one, LinearLayout.LayoutParams(dp(44), WRAP))
         refreshTools()
         val place = scrolled[hasSelection] ?: 0
         scroll.post { scroll.scrollTo(place, 0) }

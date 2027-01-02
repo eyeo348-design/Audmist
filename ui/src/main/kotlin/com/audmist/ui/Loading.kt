@@ -67,6 +67,7 @@ class LoadingCard(context: Context) : LinearLayout(context) {
         detail.text = "بيقرا الملف…"
         offer("إلغاء", cancel)
         visibility = View.VISIBLE
+        bringIntoView()
     }
 
     fun name(file: CharSequence) {
@@ -86,6 +87,12 @@ class LoadingCard(context: Context) : LinearLayout(context) {
         detail.text = why
         offer("اختار ملف تاني", another)
         visibility = View.VISIBLE
+        bringIntoView()
+    }
+
+    /** On a small screen it is below the fold: the page moves to it. */
+    private fun bringIntoView() {
+        post { requestRectangleOnScreen(android.graphics.Rect(0, 0, width, height), true) }
     }
 
     private fun offer(label: String, action: () -> Unit) {
